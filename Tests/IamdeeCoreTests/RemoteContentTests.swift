@@ -1,4 +1,4 @@
-import EditmdCore
+import IamdeeCore
 import Foundation
 import Testing
 
@@ -29,18 +29,18 @@ private func blocked(_ url: String) throws -> Bool {
     "ftp://example.com/a.png",
     "file:///etc/passwd",
     "ws://example.com/socket",
-    "https://example.com/editmd:x",
+    "https://example.com/iamdee:x",
 ])
 func networkLoadsAreBlocked(url: String) throws {
     #expect(try blocked(url))
 }
 
 @Test(arguments: [
-    "editmd://app/index.html",
-    "editmd://app/chunk-abc.js",
-    "editmd://file/Users/me/notes/pic.png",
+    "iamdee://app/index.html",
+    "iamdee://app/chunk-abc.js",
+    "iamdee://file/Users/me/notes/pic.png",
     "data:image/png;base64,iVBORw0KGgo=",
-    "blob:editmd://app/0b1c",
+    "blob:iamdee://app/0b1c",
 ])
 func localLoadsAreAllowed(url: String) throws {
     #expect(try !blocked(url))

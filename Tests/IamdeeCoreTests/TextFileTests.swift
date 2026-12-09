@@ -1,4 +1,4 @@
-import EditmdCore
+import IamdeeCore
 import Foundation
 import Testing
 

@@ -1,9 +1,10 @@
 import AppKit
-import EditmdCore
+import IamdeeCore
+import UniformTypeIdentifiers
 import WebKit
 
 /// The native half of the editor: a WKWebView running the bundled page, and
-/// typed wrappers around the `window.editmd` API it exposes.
+/// typed wrappers around the `window.iamdee` API it exposes.
 @MainActor
 final class EditorBridge: NSObject {
     let webView: EditorWebView
@@ -13,7 +14,7 @@ final class EditorBridge: NSObject {
     /// undoing every edit.
     var onChange: ((Bool) -> Void)?
     /// Called with every link the page asks to open or WebKit tries to
-    /// follow, with `editmd://file/` URLs turned back into file URLs.
+    /// follow, with `iamdee://file/` URLs turned back into file URLs.
     var onOpenLink: ((URL) -> Void)?
     /// Called when the user renames an agent in the legend.
     var onRenameAgent: ((_ id: String, _ name: String) -> Void)?
@@ -42,7 +43,7 @@ final class EditorBridge: NSObject {
         webView = EditorWebView(frame: .zero, configuration: config)
         super.init()
         webView.onDropFiles = { [weak self] files in self?.drop(files) }
-        config.userContentController.add(WeakMessageHandler(self), name: "editmd")
+        config.userContentController.add(WeakMessageHandler(self), name: "iamdee")
         webView.navigationDelegate = self
         webView.allowsMagnification = true
         webView.setValue(false, forKey: "drawsBackground")
@@ -63,14 +64,14 @@ final class EditorBridge: NSObject {
         self.directory = directory
         whenReady { [self] in
             loaded = true
-            call("await editmd.load(text, base)", ["text": text, "base": baseArgument(directory)])
+            call("await iamdee.load(text, base)", ["text": text, "base": baseArgument(directory)])
         }
     }
 
     func setDirectory(_ directory: URL?) {
         self.directory = directory
         whenReady { [self] in
-            call("editmd.setBase(base)", ["base": baseArgument(directory)])
+            call("iamdee.setBase(base)", ["base": baseArgument(directory)])
         }
     }
 
@@ -78,12 +79,35 @@ final class EditorBridge: NSObject {
     /// page has no document, rather than hand back text that may be stale.
     func markdown() async throws -> String {
         guard loaded else { throw NotLoaded() }
-        return try await webView.callAsyncJavaScript("return await editmd.getMarkdown()", contentWorld: .page) as? String ?? ""
+        return try await webView.callAsyncJavaScript("return await iamdee.getMarkdown()", contentWorld: .page) as? String ?? ""
+    }
+
+    func exportHTML() async throws -> String {
+        let text = try await markdown()
+        let base = URL(string: AssetSchemeHandler.baseURL(for: directory) ?? "iamdee://file/")!
+        let sources = try await webView.callAsyncJavaScript(
+            "return iamdee.exportImageSources(text)", arguments: ["text": text], contentWorld: .page
+        ) as? [String] ?? []
+        var images: [String: String] = [:]
+        for source in sources {
+            guard let url = URL(string: source, relativeTo: base)?.absoluteURL,
+                  let file = AssetSchemeHandler.fileURL(for: url),
+                  let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .image),
+                  let mime = type.preferredMIMEType,
+                  let data = try? Data(contentsOf: file) else { continue }
+            images[source] = "data:\(mime);base64,\(data.base64EncodedString())"
+        }
+        let html = try await webView.callAsyncJavaScript(
+            "return await iamdee.exportHTML(text, images)",
+            arguments: ["text": text, "images": images], contentWorld: .page
+        )
+        guard let html = html as? String else { throw CocoaError(.fileWriteUnknown) }
+        return html
     }
 
     /// Serialize the content even if it is unchanged (used for checks).
     func serialize() async throws -> String {
-        try await webView.callAsyncJavaScript("return editmd.serialize()", contentWorld: .page) as? String ?? ""
+        try await webView.callAsyncJavaScript("return iamdee.serialize()", contentWorld: .page) as? String ?? ""
     }
 
     /// The file now holds `text`, written by someone else (`author`, if an
@@ -93,7 +117,7 @@ final class EditorBridge: NSObject {
         guard loaded else { return load(text, directory: directory) }
         let authorArgument: Any = author.map { ["id": $0.id, "name": $0.name] } ?? NSNull()
         _ = try await webView.callAsyncJavaScript(
-            "await editmd.merge(text, author)",
+            "await iamdee.merge(text, author)",
             arguments: ["text": text, "author": authorArgument],
             contentWorld: .page
         )
@@ -101,40 +125,40 @@ final class EditorBridge: NSObject {
 
     /// Show the agent with this id under `name`.
     func renameAgent(id: String, name: String) {
-        whenReady { [self] in call("editmd.renameAgent(id, name)", ["id": id, "name": name]) }
+        whenReady { [self] in call("iamdee.renameAgent(id, name)", ["id": id, "name": name]) }
     }
 
     func markSaved(_ text: String) {
-        call("await editmd.markSaved(text)", ["text": text])
+        call("await iamdee.markSaved(text)", ["text": text])
     }
 
     func run(_ command: String, _ argument: Any? = nil) {
-        call("editmd.run(name, arg)", ["name": command, "arg": argument ?? NSNull()])
+        call("iamdee.run(name, arg)", ["name": command, "arg": argument ?? NSNull()])
     }
 
     func selectedLink() async -> String? {
-        try? await webView.callAsyncJavaScript("return editmd.selectedLink()", contentWorld: .page) as? String
+        try? await webView.callAsyncJavaScript("return iamdee.selectedLink()", contentWorld: .page) as? String
     }
 
     /// Switch between the rendered and raw views. Returns true in source mode.
     func toggleSource() async -> Bool {
-        (try? await webView.callAsyncJavaScript("return await editmd.toggleSource()", contentWorld: .page) as? Bool) ?? false
+        (try? await webView.callAsyncJavaScript("return await iamdee.toggleSource()", contentWorld: .page) as? Bool) ?? false
     }
 
     /// Undo or redo in whichever view is active.
     func history(_ direction: String) {
         call(
-            "if (editmd.isSourceMode()) document.execCommand(dir); else editmd.run(dir);",
+            "if (iamdee.isSourceMode()) document.execCommand(dir); else iamdee.run(dir);",
             ["dir": direction]
         )
     }
 
     func collapseSelection() async {
-        _ = try? await webView.callAsyncJavaScript("editmd.collapseSelection()", contentWorld: .page)
+        _ = try? await webView.callAsyncJavaScript("iamdee.collapseSelection()", contentWorld: .page)
     }
 
     func focus() {
-        call("editmd.focus()")
+        call("iamdee.focus()")
     }
 
     /// Let this window load remote images, and show the ones it blocked
@@ -142,7 +166,7 @@ final class EditorBridge: NSObject {
     func allowRemoteImages() {
         remoteImagesAllowed = true
         RemoteContentBlocker.uninstall(from: webView.configuration.userContentController)
-        whenReady { [self] in call("editmd.allowRemoteImages()") }
+        whenReady { [self] in call("iamdee.allowRemoteImages()") }
     }
 
     /// Files dropped on the window: images are linked where they landed,
@@ -156,7 +180,7 @@ final class EditorBridge: NSObject {
                 onOpenLink?(file)
             }
         }
-        if !images.isEmpty { call("editmd.insertImages(images)", ["images": images]) }
+        if !images.isEmpty { call("iamdee.insertImages(images)", ["images": images]) }
     }
 
     /// Load and wait until the page has rendered the document.
@@ -168,7 +192,7 @@ final class EditorBridge: NSObject {
         }
         loaded = true
         _ = try await webView.callAsyncJavaScript(
-            "await editmd.load(text, base)",
+            "await iamdee.load(text, base)",
             arguments: ["text": text, "base": baseArgument(directory)],
             contentWorld: .page
         )
@@ -191,7 +215,7 @@ final class EditorBridge: NSObject {
     private func call(_ body: String, _ arguments: [String: Any] = [:]) {
         webView.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page) { result in
             if case .failure(let error) = result {
-                NSLog("editmd: script failed: %@ (%@)", String(describing: error), body)
+                NSLog("iamdee: script failed: %@ (%@)", String(describing: error), body)
             }
         }
     }

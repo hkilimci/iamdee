@@ -74,7 +74,7 @@ const headingAnchors = $prose((ctx) => {
     if (tr.docChanged) view.dispatch(tr);
   };
   return new Plugin({
-    key: new PluginKey("editmd-heading-anchors"),
+    key: new PluginKey("iamdee-heading-anchors"),
     view(view) {
       update(view);
       return {

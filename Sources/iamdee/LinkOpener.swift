@@ -1,5 +1,5 @@
 import AppKit
-import EditmdCore
+import IamdeeCore
 
 /// Carries out `LinkPolicy` for a link opened from a document window.
 @MainActor

@@ -1,8 +1,9 @@
 import AppKit
-import EditmdCore
+import IamdeeCore
+import PDFKit
 import WebKit
 
-/// `editmd --selftest FILE`: opens FILE through NSDocumentController like the
+/// `iamdee --selftest FILE`: opens FILE through NSDocumentController like the
 /// app does, edits it through the page the way typing would, and checks the
 /// document state and what lands on disk at each step. FILE is overwritten.
 @MainActor
@@ -73,8 +74,9 @@ struct SelfTest {
         try await links(in: url.deletingLastPathComponent())
         try await remoteImages(in: url.deletingLastPathComponent())
         try await droppingFiles(in: url.deletingLastPathComponent())
+        try await export(in: url.deletingLastPathComponent())
 
-        // `open -a editmd FILE` should work for any text file, not just .md.
+        // `open -a iamdee FILE` should work for any text file, not just .md.
         let folder = url.deletingLastPathComponent()
         for name in ["selftest-notes.txt", "selftest-README", "selftest-page.markdown"] {
             let file = folder.appending(path: name)
@@ -120,11 +122,20 @@ struct SelfTest {
         try await until("report received") { AgentEdits.shared.author(ofChangeTo: file)?.name == "Selftest agent" }
         try "# Title\n\nFirst paragraph.\n\nSecond paragraph, by an agent.\n\nThird, reported.\n".write(to: file, atomically: true, encoding: .utf8)
         try await until("reported write shown") { try await shown().contains("reported") }
-        let highlighted = try await js(page, "return [...document.querySelectorAll('.agent-change')].map(e => e.className.split(' ').at(-1) + ':' + e.textContent).join('|')") as? String
-        let legend = try await js(page, "return [...document.querySelectorAll('.agent-legend:not([hidden]) .agent-name')].map(e => e.firstChild.textContent).join('|')") as? String
+        // The unreported edit may be attributed to a running agent in this environment.
+        let highlights = try await js(page, """
+            const authors = new Map([...document.querySelectorAll('.agent-legend:not([hidden]) .agent-row')]
+              .map(row => [row.classList[1], row.querySelector('.agent-name').firstChild.textContent]));
+            return [...document.querySelectorAll('.agent-change')].map(mark => ({
+              text: mark.textContent,
+              author: authors.get(mark.classList[1]) ?? "",
+            }));
+            """) as? [[String: String]] ?? []
+        let unreportedAuthor = highlights.first { $0["text"] == ", by an agent" }?["author"] ?? ""
         check(
-            highlighted == "agent-unknown:, by an agent|agent-0:, reported" && legend == "Selftest agent|Outside edit",
-            "a reported edit is highlighted and named, apart from unreported ones (\(highlighted ?? "none"); \(legend ?? "none"))"
+            highlights.count == 2 && !unreportedAuthor.isEmpty && unreportedAuthor != "Selftest agent" &&
+                highlights.contains { $0["text"] == ", reported" && $0["author"] == "Selftest agent" },
+            "a reported edit is highlighted and named, apart from unreported ones (\(highlights))"
         )
         try reportEdit(hook.replacingOccurrences(of: "PreToolUse", with: "PostToolUse"), as: "Selftest agent")
 
@@ -266,7 +277,7 @@ struct SelfTest {
         check(try onDisk() == utf16("# New Über\n\nText.\n"), "an edited UTF-16 file stays UTF-16 with its new line endings")
         document.close()
 
-        // `open -a editmd image.png` refuses rather than showing binary as text.
+        // `open -a iamdee image.png` refuses rather than showing binary as text.
         let image = folder.appending(path: "selftest-image.png")
         defer { try? FileManager.default.removeItem(at: image) }
         try Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D]).write(to: image)
@@ -278,6 +289,43 @@ struct SelfTest {
             check(error.localizedDescription.hasSuffix(TextFile.ReadError.binary.failureReason!),
                   "a binary file is refused: \(error.localizedDescription)")
         }
+    }
+
+    private mutating func export(in folder: URL) async throws {
+        let scratch = folder.appending(path: "selftest-export")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let markdown = scratch.appending(path: "export.md")
+        let source = """
+        # Export test
+
+        A formula: $x^2$.
+
+        ![A local image](local.png)
+
+        ```mermaid
+        flowchart LR
+          A --> B
+        ```
+
+        """ + (1...70).map { "Export row \($0).\n\n" }.joined()
+        try source.write(to: markdown, atomically: true, encoding: .utf8)
+        try PixelServer.png.write(to: scratch.appending(path: "local.png"))
+        let (document, page) = try await openRendered(markdown)
+        defer { document.close() }
+
+        try await type("Unsaved ", intoFirst: "h1", page)
+        let editor = document.windowControllers.first as! EditorWindowController
+        let html = try await editor.bridge.exportHTML()
+        check(html.contains("Unsaved Export test") && html.contains("<math") && html.contains("<svg"),
+              "HTML export renders current edits, LaTeX and Mermaid")
+        check(html.contains("data:image/png;base64,"), "HTML export embeds local image bytes")
+
+        let destination = scratch.appending(path: "export.pdf")
+        try await MarkdownPDF().write(html, to: destination, printInfo: document.printInfo)
+        let pdf = PDFDocument(url: destination)
+        check((pdf?.pageCount ?? 0) > 1 && pdf?.string?.contains("Export row 70") == true,
+              "PDF export paginates the document through its last paragraph")
     }
 
     /// Opens `file` with a window and waits for its heading to render.
@@ -385,7 +433,7 @@ struct SelfTest {
 
         // Links WebKit tries to follow itself go through the same policy.
         for (target, expected) in [
-            ("editmd://file/Applications/Calculator.app", "reveal /Applications/Calculator.app"),
+            ("iamdee://file/Applications/Calculator.app", "reveal /Applications/Calculator.app"),
             ("x-custom://do?thing=1", "ask x-custom://do?thing=1"),
         ] {
             opened = []
@@ -457,7 +505,7 @@ struct SelfTest {
         try await until("local image shown") { try await loaded(".image img") }
         // Mermaid waits for an image shape's image, so the diagram can't
         // render until remote images are allowed.
-        try await until("diagram tried") { try await run("await editmd.settled(); return document.querySelector('.diagram').childElementCount") as? Int ?? 0 > 0 }
+        try await until("diagram tried") { try await run("await iamdee.settled(); return document.querySelector('.diagram').childElementCount") as? Int ?? 0 > 0 }
         let probed = try await probe("probe.png")
         try await Task.sleep(for: .milliseconds(300))
         check(server.requests.isEmpty && !probed, "a document with remote images loads nothing from the network")
@@ -538,7 +586,7 @@ struct SelfTest {
         check(saved == "# Title\n\nFirst.\n\n![my pic](images/my%20pic.png)Second.\n", "and is saved as a relative link where it was dropped")
         try await until("note opened") { NSDocumentController.shared.documents.contains { $0.fileURL?.lastPathComponent == "note.md" } }
         let opened = NSDocumentController.shared.documents.first { $0.fileURL?.lastPathComponent == "note.md" }
-        check(opened is Document, "a dropped markdown file opens in editmd")
+        check(opened is Document, "a dropped markdown file opens in iamdee")
         opened?.close()
         document.close()
 
@@ -608,12 +656,12 @@ struct SelfTest {
             """)
     }
 
-    /// Runs `editmd --report-edit` the way an agent's tool hook does.
+    /// Runs `iamdee --report-edit` the way an agent's tool hook does.
     private func reportEdit(_ payload: String, as name: String) throws {
         let process = Process()
         process.executableURL = Bundle.main.executableURL
         process.arguments = ["--report-edit"]
-        process.environment = ["EDITMD_AGENT_NAME": name]
+        process.environment = ["IAMDEE_AGENT_NAME": name]
         let input = Pipe()
         process.standardInput = input
         try process.run()

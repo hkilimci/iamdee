@@ -1,6 +1,6 @@
 ---
 name: demo-video
-description: Record or re-record editmd's short demo videos (MP4 and GIF) with scripts/demo, write a scenario for a release's new features, check the frames, and attach the videos to a GitHub release. Use when asked for a demo, a video or a GIF of editmd, when a feature that already has a demo changes how it looks, or when preparing a release.
+description: Record or re-record iamdee's short demo videos (MP4 and GIF) with scripts/demo, write a scenario for a release's new features, check the frames, and attach the videos to a GitHub release. Use when asked for a demo, a video or a GIF of iamdee, when a feature that already has a demo changes how it looks, or when preparing a release.
 ---
 
 # Demo videos
@@ -43,7 +43,7 @@ screen. Say so when you hand a video over.
    release build before tagging, so a broken demo stops the release, and
    attaches both files to the GitHub release. `DRY_RUN=1` does everything
    except publish. To show a GIF in the release notes, link the asset:
-   `![NAME](https://github.com/kirahowe/editmd/releases/download/vVERSION/NAME.gif)`.
+   `![NAME](https://github.com/hkilimci/iamdee/releases/download/vVERSION/NAME.gif)`.
 
 ## Writing a scenario
 

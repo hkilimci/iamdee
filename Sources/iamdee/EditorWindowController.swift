@@ -1,5 +1,5 @@
 import AppKit
-import EditmdCore
+import IamdeeCore
 import WebKit
 
 /// One document window: the editor page, a find bar, and the menu actions

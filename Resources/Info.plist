@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>editmd</string>
+	<string>iamdee</string>
 	<key>CFBundleDisplayName</key>
-	<string>editmd</string>
+	<string>iamdee</string>
 	<key>CFBundleExecutable</key>
-	<string>editmd</string>
+	<string>iamdee</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.kirahowe.editmd</string>
+	<string>com.hkilimci.iamdee</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
@@ -67,7 +67,7 @@
 			<string>Document</string>
 		</dict>
 		<dict>
-			<!-- Lets `open -a editmd` take files with no extension or an unknown one. -->
+			<!-- Lets `open -a iamdee` take files with no extension or an unknown one. -->
 			<key>CFBundleTypeName</key>
 			<string>Document</string>
 			<key>CFBundleTypeRole</key>

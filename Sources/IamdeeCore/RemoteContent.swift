@@ -5,8 +5,8 @@ import Foundation
 /// that it was opened. Only the page's own scheme and inline data load.
 public enum RemoteContent {
     /// Schemes that never touch the network: the bundled page and local
-    /// files (`editmd:`), and content the page already holds.
-    public static let localSchemes = ["editmd", "data", "blob"]
+    /// files (`iamdee:`), and content the page already holds.
+    public static let localSchemes = ["iamdee", "data", "blob"]
 
     /// A WebKit content rule list that blocks every load except those in
     /// `localSchemes`. Rules apply in order, so the first blocks everything
@@ -22,5 +22,5 @@ public enum RemoteContent {
     }()
 
     /// The identifier the compiled rule list is stored under.
-    public static let ruleListIdentifier = "editmd.block-remote"
+    public static let ruleListIdentifier = "iamdee.block-remote"
 }

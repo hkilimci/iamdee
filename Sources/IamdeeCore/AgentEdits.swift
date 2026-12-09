@@ -16,7 +16,7 @@ public struct AgentAuthor: Equatable, Sendable {
 ///
 /// Read from the JSON a Claude Code or Codex hook receives on stdin. Agents
 /// are told apart by session, and named after the harness and the folder
-/// they run in unless `EDITMD_AGENT_NAME` gives a name.
+/// they run in unless `IAMDEE_AGENT_NAME` gives a name.
 public struct AgentEditReport: Equatable, Sendable {
     public enum Phase: String, Sendable {
         /// The tool is about to run (PreToolUse), perhaps after a permission prompt.
@@ -48,7 +48,8 @@ public struct AgentEditReport: Equatable, Sendable {
 
         var id = session
         var name: String
-        if let given = environment["EDITMD_AGENT_NAME"], !given.isEmpty {
+        if let given = [environment["IAMDEE_AGENT_NAME"], environment["EDITMD_AGENT_NAME"]]
+            .compactMap({ $0 }).first(where: { !$0.isEmpty }) {
             name = given
         } else {
             let transcript = json["transcript_path"] as? String ?? ""
@@ -189,7 +190,7 @@ public struct AgentProcess: Equatable, Sendable {
         self.directory = directory
     }
 
-    /// The display names of the agents editmd recognizes, by executable name.
+    /// The display names of the agents iamdee recognizes, by executable name.
     public static let known: [String: String] = [
         "claude": "Claude", "codex": "Codex", "gemini": "Gemini", "aider": "Aider",
         "opencode": "OpenCode", "amp": "Amp", "goose": "Goose", "cursor-agent": "Cursor",

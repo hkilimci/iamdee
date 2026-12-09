@@ -56,10 +56,12 @@ import * as Y from "yjs";
 import { ySyncPlugin, ySyncPluginKey, yUndoPlugin, undoCommand, redoCommand } from "y-prosemirror";
 import { commonmarkWithAnchors } from "./anchors";
 import { diagrams } from "./diagrams";
+import { formulas } from "./math";
 import { remoteImages } from "./remote";
 import { configureBlocks } from "./markdown/blocks";
 import { hasDefinitions, links, withoutInlineLinks } from "./markdown/links";
-import { joinFrontmatter, sameContent, splitFrontmatter, type Matches } from "./doc";
+import { sameContent, type Matches } from "./doc";
+import { joinFrontmatter, splitFrontmatter } from "./markdown/frontmatter";
 import { FrontmatterBox } from "./frontmatter";
 import { insertImages, insertImagesInSource, type Image } from "./images";
 import { BlockSerializer } from "./serialize";
@@ -68,7 +70,7 @@ import { caret } from "./caret";
 import { AgentHighlights, Agents, type Author } from "./highlights";
 import { DISK_CLIENT, FRAGMENT, editTowards, mergeText, stateOf, syncFragment, type State } from "./sync";
 
-export { splitFrontmatter } from "./doc";
+export { splitFrontmatter } from "./markdown/frontmatter";
 
 export type Host = {
   /** Called after every change to the content, with whether it is now unsaved. */
@@ -481,6 +483,7 @@ export class MarkdownEditor {
       .use(indent)
       .use(trailing)
       .use(diagrams)
+      .use(formulas)
       .use(remoteImages)
       .use(caret)
       .use(changeReporter)

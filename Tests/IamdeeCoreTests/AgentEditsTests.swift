@@ -1,4 +1,4 @@
-import EditmdCore
+import IamdeeCore
 import Foundation
 import Testing
 
@@ -40,7 +40,7 @@ import Testing
             {"session_id": "abc", "agent_id": "x1", "agent_type": "Explore", "cwd": "/w", "tool_input": {"file_path": "/w/a.md"}}
             """
         #expect(report(json)?.author == AgentAuthor(id: "abc/x1", name: "Claude · w · Explore"))
-        #expect(report(json, ["EDITMD_AGENT_NAME": "Reviewer"])?.author.name == "Reviewer · Explore")
+        #expect(report(json, ["IAMDEE_AGENT_NAME": "Reviewer"])?.author.name == "Reviewer · Explore")
     }
 
     @Test func nothingToReport() {

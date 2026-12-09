@@ -1,5 +1,6 @@
 import AppKit
-import EditmdCore
+import IamdeeCore
+import UniformTypeIdentifiers
 import WebKit
 
 /// A markdown file. NSDocument provides opening, Save As, revert, the edited
@@ -258,7 +259,7 @@ final class Document: NSDocument {
         let directory = fileURL?.deletingLastPathComponent()
         Task { @MainActor in
             await serially { [self] in
-                do { try await editor.bridge.loadAndWait(file.text, directory: directory) } catch { NSLog("editmd: could not reload the editor: %@", String(describing: error)) }
+                do { try await editor.bridge.loadAndWait(file.text, directory: directory) } catch { NSLog("iamdee: could not reload the editor: %@", String(describing: error)) }
             }
         }
     }
@@ -287,7 +288,7 @@ final class Document: NSDocument {
         if decision.checkDisk {
             Task { @MainActor in
                 await serially { [self] in
-                    do { try await mergeFromDisk() } catch { NSLog("editmd: could not merge changes from disk: %@", String(describing: error)) }
+                    do { try await mergeFromDisk() } catch { NSLog("iamdee: could not merge changes from disk: %@", String(describing: error)) }
                 }
                 send(.diskChecked)
             }
@@ -304,6 +305,42 @@ final class Document: NSDocument {
             MainActor.assumeIsolated { action(self) }
         } else {
             DispatchQueue.main.async { [self] in action(self) }
+        }
+    }
+
+    // MARK: Export
+
+    @objc func exportHTML(_ sender: Any?) {
+        export(as: .html)
+    }
+
+    @objc func exportPDF(_ sender: Any?) {
+        export(as: .pdf)
+    }
+
+    private func export(as type: UTType) {
+        guard let editor, let window = editor.window, let fileExtension = type.preferredFilenameExtension else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        panel.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled") + ".\(fileExtension)"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self, let url = panel.url else { return }
+            Task {
+                do {
+                    let source = self.fileURL?.standardizedFileURL.resolvingSymlinksInPath()
+                    guard url.standardizedFileURL.resolvingSymlinksInPath() != source else {
+                        throw CocoaError(.fileWriteNoPermission)
+                    }
+                    let html = try await editor.bridge.exportHTML()
+                    if type == .html {
+                        try Data(html.utf8).write(to: url, options: .atomic)
+                    } else {
+                        try await MarkdownPDF().write(html, to: url, printInfo: self.printInfo)
+                    }
+                } catch {
+                    self.presentError(error, modalFor: window, delegate: nil, didPresent: nil, contextInfo: nil)
+                }
+            }
         }
     }
 

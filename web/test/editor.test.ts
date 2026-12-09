@@ -92,6 +92,19 @@ describe("round trip", () => {
     expect(serialized((await make(md)).ed)).toBe(md);
   });
 
+  test("keeps LaTeX formulas editable and serializes their source", async () => {
+    const markdown = "Inline $x^2$.\n\n$$\n\\frac{1}{2}\n$$\n";
+    const { ed, root } = await make(markdown);
+    expect(root.querySelectorAll("math")).toHaveLength(2);
+    expect(serialized(ed)).toBe(markdown);
+
+    root.querySelector(".formula")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const field = root.querySelector<HTMLInputElement>(".formula input")!;
+    field.value = "y^2";
+    field.blur();
+    expect(serialized(ed)).toBe(markdown.replace("x^2", "y^2"));
+  });
+
   test("renders GFM structures as rich content", async () => {
     const { root } = await make(sample);
     expect(root.querySelector("h1")?.textContent).toBe("Heading one");

@@ -4,11 +4,11 @@ import UniformTypeIdentifiers
 /// What a link does when it is opened from a document. Markdown files come
 /// from anywhere (a cloned repository has no quarantine flag, so Gatekeeper
 /// never asks), so following a link must never launch anything: local files
-/// either open in editmd as text or are shown in Finder.
+/// either open in iamdee as text or are shown in Finder.
 public enum LinkAction: Equatable, Sendable {
     /// A web page or mail address, for the default browser or mail app.
     case openExternally(URL)
-    /// A local text file, opened as a document in editmd.
+    /// A local text file, opened as a document in iamdee.
     case openInEditor(URL)
     /// Any other local file, folder, package or bundle, selected in Finder.
     case reveal(URL)
@@ -47,10 +47,10 @@ public struct LinkTarget: Equatable, Sendable {
 public enum LinkPolicy {
     /// Schemes opened without asking.
     static let external: Set<String> = ["http", "https", "mailto"]
-    /// Schemes that only mean something inside the page. `editmd:` URLs
+    /// Schemes that only mean something inside the page. `iamdee:` URLs
     /// other than files are the bundled page itself, which is what relative
     /// links resolve against in a document that has not been saved yet.
-    static let pageOnly: Set<String> = ["editmd", "about", "data", "blob", "javascript"]
+    static let pageOnly: Set<String> = ["iamdee", "about", "data", "blob", "javascript"]
 
     /// The action for `url`. File URLs are described by `describe`, which
     /// returns nil for a file that does not exist; such a file is judged by

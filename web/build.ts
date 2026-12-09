@@ -23,3 +23,25 @@ const size = (bytes: number) => `${(bytes / 1024).toFixed(0)}K`;
 const chunks = result.outputs.filter((o) => o.kind === "chunk");
 for (const o of result.outputs.filter((o) => o.kind !== "chunk")) console.log(`${o.path.replace(out, "")} ${size(o.size)}`);
 console.log(`${chunks.length} lazy chunks ${size(chunks.reduce((sum, o) => sum + o.size, 0))}`);
+
+// Quick Look runs independently of the editor and uses JavaScriptCore without a DOM.
+const preview = await Bun.build({
+  entrypoints: ["./src/preview.ts"],
+  outdir: new URL("../build/quick-look/", import.meta.url).pathname,
+  minify: true,
+  target: "browser",
+  format: "iife",
+  plugins: [{
+    name: "dom-free-character-references",
+    setup(build) {
+      // The browser entry point decodes entities using document.createElement.
+      build.onResolve({ filter: /^decode-named-character-reference$/ }, () => ({
+        path: Bun.resolveSync("decode-named-character-reference", import.meta.dir),
+      }));
+    },
+  }],
+});
+if (!preview.success) {
+  for (const log of preview.logs) console.error(log);
+  process.exit(1);
+}

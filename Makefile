@@ -10,7 +10,7 @@ check: build
 	scripts/check.sh
 
 run: build
-	open build/editmd.app
+	open build/iamdee.app
 
 clean:
 	rm -rf build .build

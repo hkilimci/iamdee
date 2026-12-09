@@ -1,14 +1,14 @@
 import AppKit
-import EditmdCore
+import IamdeeCore
 import WebKit
 
 /// Runs the editor page offscreen for scripted checks:
 ///
-///     editmd --roundtrip FILE         print what Save would write if untouched
-///     editmd --normalize FILE         print FILE re-serialized from the editor
-///     editmd --snapshot FILE OUT.png [--dark] [--width N]
+///     iamdee --roundtrip FILE         print what Save would write if untouched
+///     iamdee --normalize FILE         print FILE re-serialized from the editor
+///     iamdee --snapshot FILE OUT.png [--dark] [--width N]
 ///                                     render FILE as the window would show it
-///     editmd --selftest FILE          edit and save FILE through the app (see SelfTest)
+///     iamdee --selftest FILE          edit and save FILE through the app (see SelfTest)
 @MainActor
 final class Headless: NSObject, NSApplicationDelegate {
     enum Task {
@@ -67,7 +67,7 @@ final class Headless: NSObject, NSApplicationDelegate {
                 try await perform()
                 exit(0)
             } catch {
-                FileHandle.standardError.write(Data("editmd: \(error)\n".utf8))
+                FileHandle.standardError.write(Data("iamdee: \(error)\n".utf8))
                 exit(1)
             }
         }
@@ -117,7 +117,7 @@ final class Headless: NSObject, NSApplicationDelegate {
         let webView = bridge.webView
         // Let images decode and layout settle, then fit the page to its content.
         _ = try await webView.callAsyncJavaScript(
-            "await editmd.settled(); await Promise.all([...document.images].map(i => i.decode().catch(() => {}))); await new Promise(r => setTimeout(r, 100))",
+            "await iamdee.settled(); await Promise.all([...document.images].map(i => i.decode().catch(() => {}))); await new Promise(r => setTimeout(r, 100))",
             contentWorld: .page
         )
         let height = try await webView.callAsyncJavaScript(

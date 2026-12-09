@@ -30,7 +30,7 @@ const legendName = (text: string) => ({ selector: ".agent-name", text });
 
 export default async function (demo: Demo) {
   await demo.load(v0);
-  await demo.caption("A plan, open in editmd");
+  await demo.caption("A plan, open in iamdee");
   await demo.hold(1800);
 
   await demo.caption("Claude edits the file. Its changes light up in its color");

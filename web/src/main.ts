@@ -1,5 +1,5 @@
 // Page entry point: wires the editor to the native app through
-// `window.webkit.messageHandlers.editmd` and exposes `window.editmd` for the
+// `window.webkit.messageHandlers.iamdee` and exposes `window.iamdee` for the
 // Swift side to call with evaluateJavaScript / callAsyncJavaScript.
 
 import "@milkdown/kit/prose/view/style/prosemirror.css";
@@ -9,6 +9,7 @@ import "./style.css";
 import { MarkdownEditor, type CommandName } from "./editor";
 import { rerenderAll, settled } from "./diagrams";
 import { findHeading } from "./anchors";
+import { exportHTML, exportImageSources } from "./export";
 import { setRemoteImagesAllowed } from "./remote";
 import type { Image } from "./images";
 import type { Author } from "./highlights";
@@ -21,12 +22,12 @@ type Message =
 
 declare global {
   interface Window {
-    webkit?: { messageHandlers?: { editmd?: { postMessage(message: Message): void } } };
-    editmd: typeof api;
+    webkit?: { messageHandlers?: { iamdee?: { postMessage(message: Message): void } } };
+    iamdee: typeof api;
   }
 }
 
-const post = (message: Message) => window.webkit?.messageHandlers?.editmd?.postMessage(message);
+const post = (message: Message) => window.webkit?.messageHandlers?.iamdee?.postMessage(message);
 
 const root = document.getElementById("editor")!;
 const editor = new MarkdownEditor(root, {
@@ -67,7 +68,7 @@ function setBase(href: string | null) {
     base = document.createElement("base");
     document.head.prepend(base);
   }
-  base.href = href ?? "editmd://file/";
+  base.href = href ?? "iamdee://file/";
 }
 
 // Where a drag is over the page, so that files the app takes from a drop
@@ -92,6 +93,8 @@ const api = {
   renameAgent: (id: string, name: string) => editor.renameAgent(id, name),
   getMarkdown: () => editor.getMarkdown(),
   serialize: () => editor.serialize(),
+  exportHTML,
+  exportImageSources,
   collapseSelection: () => editor.collapseSelection(),
   markSaved: (text: string) => editor.markSaved(text),
   run: (name: CommandName, arg?: unknown) => editor.run(name, arg),
@@ -110,5 +113,5 @@ const api = {
   settled,
 };
 
-window.editmd = api;
+window.iamdee = api;
 post({ type: "ready" });

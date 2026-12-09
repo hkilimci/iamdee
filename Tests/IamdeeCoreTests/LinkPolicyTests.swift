@@ -1,4 +1,4 @@
-import EditmdCore
+import IamdeeCore
 import Foundation
 import Testing
 import UniformTypeIdentifiers
@@ -22,14 +22,14 @@ import UniformTypeIdentifiers
 
     @Test func pageInternalURLsDoNothing() {
         // A relative link in an untitled document resolves against the page.
-        #expect(action("editmd://app/tools/x.app") == .ignore)
+        #expect(action("iamdee://app/tools/x.app") == .ignore)
         #expect(action("about:blank") == .ignore)
         #expect(action("data:text/html,hi") == .ignore)
         #expect(action("javascript:alert(1)") == .ignore)
         #expect(action("relative/path.md") == .ignore)
     }
 
-    @Test func textFilesOpenInEditmd() {
+    @Test func textFilesOpenInIamdee() {
         for name in ["notes.md", "notes.markdown", "readme.txt", "script.sh", "run.command", "page.html"] {
             let url = URL(filePath: "/tmp/\(name)")
             #expect(action(url.absoluteString) == .openInEditor(url), "\(name)")
@@ -52,7 +52,7 @@ import UniformTypeIdentifiers
     }
 
     @Test func diskDescriptionFollowsSymlinks() throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "editmd-links-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appending(path: "iamdee-links-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let app = dir.appending(path: "Tool.app/Contents/MacOS")
         try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)

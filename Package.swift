@@ -2,16 +2,16 @@
 import PackageDescription
 
 let package = Package(
-    name: "editmd",
+    name: "iamdee",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(name: "EditmdCore", path: "Sources/EditmdCore"),
+        .target(name: "IamdeeCore", path: "Sources/IamdeeCore"),
         .executableTarget(
-            name: "editmd",
-            dependencies: ["EditmdCore"],
-            path: "Sources/editmd",
+            name: "iamdee",
+            dependencies: ["IamdeeCore"],
+            path: "Sources/iamdee",
             linkerSettings: [.linkedFramework("WebKit")]
         ),
-        .testTarget(name: "EditmdCoreTests", dependencies: ["EditmdCore"], path: "Tests/EditmdCoreTests"),
+        .testTarget(name: "IamdeeCoreTests", dependencies: ["IamdeeCore"], path: "Tests/IamdeeCoreTests"),
     ]
 )

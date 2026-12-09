@@ -1,18 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff"/>
-      <stop offset="1" stop-color="#e8edf5"/>
+    <linearGradient id="tile" x2="0" y2="1">
+      <stop stop-color="#232744"/>
+      <stop offset="1" stop-color="#131529"/>
     </linearGradient>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g)" stroke="#d3dae5" stroke-width="8"/>
-  <g fill="#ccd6e5">
-    <rect x="230" y="608" width="330" height="26" rx="13"/>
-    <rect x="230" y="678" width="564" height="26" rx="13"/>
-    <rect x="230" y="748" width="564" height="26" rx="13"/>
-  </g>
-  <g fill="#216bf2">
-    <path d="M230 569V311h88l77 139 77-139h88v258h-68V420l-72 120h-50l-72-120v149z"/>
-    <path d="M673 264h54v140h93L700 524 580 404h93z" stroke="#216bf2" stroke-width="6" stroke-linejoin="round"/>
-  </g>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <path fill="#f5f4ff" d="
+    M244 678V460Q244 452 252 452H300Q308 452 308 460V475
+    C323 458 342 450 364 450C391 450 411 461 422 481
+    C438 461 461 450 486 450C526 450 550 477 550 524
+    V678Q550 686 542 686H494Q486 686 486 678V543
+    C486 522 477 512 460 512C442 512 429 525 429 548
+    V678Q429 686 421 686H373Q365 686 365 678V543
+    C365 522 356 512 339 512C320 512 308 525 308 548
+    V678Q308 686 300 686H252Q244 686 244 678Z"/>
+  <circle cx="276" cy="390" r="32" fill="#82eac5"/>
+  <path fill="#82eac5" fill-rule="evenodd" d="
+    M717 478V338Q717 330 725 330H773Q781 330 781 338
+    V678Q781 686 773 686H725Q717 686 717 678V663
+    C699 681 679 690 655 690C612 690 586 646 586 572
+    C586 500 612 454 655 454C680 454 701 462 717 478Z
+    M649 572C649 606 662 628 684 628C705 628 717 606 717 572
+    C717 538 705 516 684 516C662 516 649 538 649 572Z"/>
 </svg>

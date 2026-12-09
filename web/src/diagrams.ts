@@ -47,6 +47,18 @@ export function setRenderer(next: Renderer | null): void {
 let queue: Promise<unknown> = Promise.resolve();
 let nextId = 0;
 
+/** Render through the same queue in the editor and in exported documents. */
+export function renderDiagram(source: string, dark: boolean): Promise<string> {
+  const id = `iamdee-diagram-${nextId++}`;
+  const result = queue.then(() => renderer(id, source, dark)).catch((error: unknown) => {
+    document.getElementById(id)?.remove();
+    document.getElementById(`d${id}`)?.remove();
+    throw error;
+  });
+  queue = result.catch(() => {});
+  return result;
+}
+
 /** Resolves once every queued diagram has rendered. */
 export function settled(): Promise<void> {
   const current = queue;
@@ -124,18 +136,13 @@ class CodeBlockView implements NodeView {
         this.show("Empty diagram", "diagram-empty");
         return;
       }
-      const id = `editmd-diagram-${nextId++}`;
-      queue = queue.then(() =>
-        renderer(id, source, dark).then(
-          (svg) => {
-            if (this.rendered?.source === source) this.preview.innerHTML = svg;
-          },
-          (error: unknown) => {
-            document.getElementById(id)?.remove();
-            document.getElementById(`d${id}`)?.remove();
-            if (this.rendered?.source === source) this.show(errorText(error), "diagram-error");
-          },
-        ),
+      void renderDiagram(source, dark).then(
+        (svg) => {
+          if (this.rendered?.source === source) this.preview.innerHTML = svg;
+        },
+        (error: unknown) => {
+          if (this.rendered?.source === source) this.show(errorText(error), "diagram-error");
+        },
       );
     };
     // The first render is immediate; re-renders wait for a pause in typing.

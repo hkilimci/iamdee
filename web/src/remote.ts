@@ -12,7 +12,7 @@ import type { NodeView } from "@milkdown/kit/prose/view";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 
 /** Schemes that never touch the network (the app's `RemoteContent.localSchemes`). */
-const localProtocols = new Set(["editmd:", "data:", "blob:"]);
+const localProtocols = new Set(["iamdee:", "data:", "blob:"]);
 
 /**
  * Whether loading `src`, resolved against `base`, would go to the network.

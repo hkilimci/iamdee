@@ -91,7 +91,7 @@ export class BlockSerializer {
     // final newline, which would be ambiguous if its markdown already ended
     // in a blank line.
     const { schema } = doc.type;
-    this.marker ??= `editmd${Math.random().toString().slice(2)}`;
+    this.marker ??= `iamdee${Math.random().toString().slice(2)}`;
     const marker = schema.nodes.paragraph!.create(null, schema.text(this.marker));
     const written = this.serialize(doc.type.create(doc.attrs, missing.flatMap((nodes) => [...nodes, marker])));
     const end = `\n\n${this.marker}\n`;

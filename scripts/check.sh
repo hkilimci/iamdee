@@ -11,8 +11,8 @@ echo "==> Editor type check and unit tests"
 echo "==> Core unit tests"
 swift test --quiet
 
-[[ -x build/editmd.app/Contents/MacOS/editmd ]] || scripts/build.sh
-bin=build/editmd.app/Contents/MacOS/editmd
+[[ -x build/iamdee.app/Contents/MacOS/iamdee ]] || scripts/build.sh
+bin=build/iamdee.app/Contents/MacOS/iamdee
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cp web/test/sample.md "$tmp/sample.md"

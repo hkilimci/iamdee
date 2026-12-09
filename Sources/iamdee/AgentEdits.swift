@@ -1,10 +1,10 @@
 import AppKit
 import Darwin
-import EditmdCore
+import IamdeeCore
 
 /// Which agent changed which file, and what the user calls each agent.
 ///
-/// Agents whose tool hooks run `editmd --report-edit` before and after each
+/// Agents whose tool hooks run `iamdee --report-edit` before and after each
 /// edit say so themselves: the command posts the report as a distributed
 /// notification, and the running app collects them here. Otherwise the
 /// change goes to the one agent process working in a folder above the file.
@@ -12,7 +12,7 @@ import EditmdCore
 final class AgentEdits: NSObject {
     static let shared = AgentEdits()
 
-    private nonisolated static let notification = Notification.Name("com.kirahowe.editmd.agentEdit")
+    private nonisolated static let notification = Notification.Name("com.hkilimci.iamdee.agentEdit")
 
     private var claims = AgentEditClaims()
     /// Names the user gave agents, by id, for the app's lifetime.
@@ -74,7 +74,7 @@ final class AgentEdits: NSObject {
         claims.report(report, at: ProcessInfo.processInfo.systemUptime)
     }
 
-    /// `editmd --report-edit`: read a hook's JSON payload from stdin and pass
+    /// `iamdee --report-edit`: read a hook's JSON payload from stdin and pass
     /// it to the app. It prints nothing and always succeeds, so a hook never
     /// gets in an agent's way, whether or not the app is running.
     nonisolated static func reportFromHook() -> Never {

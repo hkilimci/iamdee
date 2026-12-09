@@ -51,7 +51,7 @@ const server = Bun.serve({
     return (await file.exists()) ? new Response(file) : new Response("Not found", { status: 404 });
   },
 });
-const profile = mkdtempSync(join(tmpdir(), "editmd-demo-chrome-"));
+const profile = mkdtempSync(join(tmpdir(), "iamdee-demo-chrome-"));
 const chrome = Bun.spawn([process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "--headless=new", "--disable-gpu", "--hide-scrollbars", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"],
   { stdout: "ignore", stderr: "ignore" });
@@ -87,7 +87,7 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { ...viewport, deviceScaleFactor: 2, mobile: false });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
   await send("Page.navigate", { url: `http://127.0.0.1:${server.port}/demo.html` });
-  while (!(await evaluate("!!(window.demo && window.editmd)").catch(() => false))) await Bun.sleep(50);
+  while (!(await evaluate("!!(window.demo && window.iamdee)").catch(() => false))) await Bun.sleep(50);
 
   const frames: { file: string; ms: number }[] = [];
   const hold = async (ms: number) => {
@@ -100,8 +100,8 @@ try {
   let pointer = [viewport.width / 2, viewport.height - 80];
 
   const demo: Demo = {
-    load: (markdown) => evaluate(`editmd.load(${JSON.stringify(markdown)}, null).then(() => document.activeElement?.blur())`),
-    merge: (markdown, author) => call("editmd.merge", markdown, author),
+    load: (markdown) => evaluate(`iamdee.load(${JSON.stringify(markdown)}, null).then(() => document.activeElement?.blur())`),
+    merge: (markdown, author) => call("iamdee.merge", markdown, author),
     caption: (text) => call("demo.caption", text),
     hold,
     async point(target) {

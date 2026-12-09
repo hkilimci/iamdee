@@ -43,6 +43,11 @@ enum MainMenu {
         menu.addItem(item("Save As…", #selector(NSDocument.saveAs(_:)), "s", [.command, .shift]))
         menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        let export = NSMenu(title: "Export")
+        export.addItem(withTitle: "PDF…", action: #selector(Document.exportPDF(_:)), keyEquivalent: "")
+        export.addItem(withTitle: "HTML…", action: #selector(Document.exportHTML(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Export", action: nil, keyEquivalent: "").submenu = export
+        menu.addItem(.separator())
         menu.addItem(item("Page Setup…", #selector(NSDocument.runPageLayout(_:)), "p", [.command, .shift]))
         menu.addItem(withTitle: "Print…", action: #selector(NSDocument.printDocument(_:)), keyEquivalent: "p")
         return menu

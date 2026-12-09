@@ -1,4 +1,4 @@
-import EditmdCore
+import IamdeeCore
 import Foundation
 import WebKit
 
@@ -30,7 +30,7 @@ enum RemoteContentBlocker {
             } catch {
                 // The page itself still never creates remote images, so a
                 // failure here leaves only content it builds some other way.
-                NSLog("editmd: could not compile the remote content rules: %@", String(describing: error))
+                NSLog("iamdee: could not compile the remote content rules: %@", String(describing: error))
                 return nil
             }
         }

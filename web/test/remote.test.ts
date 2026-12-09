@@ -5,7 +5,7 @@ import { TextSelection } from "@milkdown/kit/prose/state";
 import { MarkdownEditor } from "../src/editor";
 import { isRemote, setRemoteImagesAllowed } from "../src/remote";
 
-const base = "editmd://file/Users/me/notes/";
+const base = "iamdee://file/Users/me/notes/";
 
 afterEach(() => setRemoteImagesAllowed(false));
 
@@ -17,8 +17,8 @@ describe("isRemote", () => {
     ["//example.com/pic.png", false], // takes the page's own scheme
     ["", false],
     ["data:image/png;base64,iVBORw0KGgo=", false],
-    ["blob:editmd://app/1234", false],
-    ["editmd://file/tmp/pic.png", false],
+    ["blob:iamdee://app/1234", false],
+    ["iamdee://file/tmp/pic.png", false],
     ["http://example.com/p.png", true],
     ["https://example.com/p.png", true],
     ["HTTPS://example.com/p.png", true],
@@ -35,7 +35,7 @@ describe("isRemote", () => {
 
   test("every web address is remote, whatever the base", () => {
     fc.assert(
-      fc.property(fc.webUrl(), fc.constantFrom(base, "editmd://app/index.html"), (url, b) => isRemote(url, b)),
+      fc.property(fc.webUrl(), fc.constantFrom(base, "iamdee://app/index.html"), (url, b) => isRemote(url, b)),
     );
   });
 

@@ -633,3 +633,16 @@ body.cmd-down .markdown-body a {
   color: var(--muted) !important;
   text-align: left;
 }
+
+/* LaTeX formulas show their source while being edited. */
+.formula { cursor: text; }
+.formula-block { margin-block: 1em; overflow-x: auto; }
+.formula :is(input, textarea) {
+  font: 0.9em var(--font-mono);
+  color: inherit;
+  background: var(--surface, Canvas);
+  border: 1px solid GrayText;
+  border-radius: 4px;
+  padding: .25em .4em;
+}
+.formula-block textarea { display: block; width: 100%; min-height: 4em; }

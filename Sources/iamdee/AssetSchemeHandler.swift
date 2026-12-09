@@ -2,14 +2,14 @@ import Foundation
 import UniformTypeIdentifiers
 import WebKit
 
-/// Serves the `editmd:` URL scheme to the editor page.
+/// Serves the `iamdee:` URL scheme to the editor page.
 ///
-/// - `editmd://app/<path>` is the bundled editor (HTML, JS, CSS).
-/// - `editmd://file/<absolute path>` is a local file, so that images and links
+/// - `iamdee://app/<path>` is the bundled editor (HTML, JS, CSS).
+/// - `iamdee://file/<absolute path>` is a local file, so that images and links
 ///   relative to the document resolve against the document's own folder.
 final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
-    static let scheme = "editmd"
-    static let pageURL = URL(string: "editmd://app/index.html")!
+    static let scheme = "iamdee"
+    static let pageURL = URL(string: "iamdee://app/index.html")!
 
     /// The base URL for a document stored in `directory`.
     static func baseURL(for directory: URL?) -> String? {
@@ -22,7 +22,7 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
         return components.url?.absoluteString
     }
 
-    /// Maps an `editmd://file/...` URL back to the file it stands for.
+    /// Maps an `iamdee://file/...` URL back to the file it stands for.
     static func fileURL(for url: URL) -> URL? {
         guard url.scheme == scheme, url.host() == "file" else { return nil }
         return URL(filePath: url.path(percentEncoded: false))

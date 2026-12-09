@@ -1,5 +1,5 @@
 // Images dropped on the document. The app works out each file's link (see
-// ImageLink in EditmdCore); this puts them where they were dropped.
+// ImageLink in IamdeeCore); this puts them where they were dropped.
 
 import { Fragment, Slice } from "@milkdown/kit/prose/model";
 import { TextSelection } from "@milkdown/kit/prose/state";

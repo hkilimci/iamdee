@@ -48,14 +48,14 @@ public struct TextFile: Equatable, Sendable {
         public var failureReason: String? {
             switch self {
             case .binary: "It contains binary data, not text."
-            case .unknownEncoding: "Its text encoding isn't one editmd can read."
+            case .unknownEncoding: "Its text encoding isn't one iamdee can read."
             }
         }
 
         public var recoverySuggestion: String? {
             switch self {
-            case .binary: "editmd opens markdown and other plain text files."
-            case .unknownEncoding: "editmd reads UTF-8, UTF-16 with a byte order mark, and Windows-1252."
+            case .binary: "iamdee opens markdown and other plain text files."
+            case .unknownEncoding: "iamdee reads UTF-8, UTF-16 with a byte order mark, and Windows-1252."
             }
         }
     }
