@@ -62,6 +62,7 @@ import { ySyncPlugin, ySyncPluginKey, yUndoPlugin, yUndoPluginKey, undoCommand, 
 import { commonmarkWithAnchors } from "./anchors";
 import { diagrams } from "./diagrams";
 import { codeHighlighting } from "./code-highlight";
+import { DocumentOutline } from "./document-outline";
 import { formulas } from "./math";
 import { remoteImages } from "./remote";
 import { configureBlocks } from "./markdown/blocks";
@@ -88,6 +89,7 @@ export type Host = {
   /** Called when the user renames an agent, so other windows can follow. */
   renameAgent?(id: string, name: string): void;
   tableCommandsChanged?(commands: readonly TableCommand[]): void;
+  outlineChanged?(available: boolean, visible: boolean): void;
 };
 
 const stringifyOptions = {
@@ -213,12 +215,19 @@ export class MarkdownEditor {
   private queue: Promise<unknown> = Promise.resolve();
 
   private readonly frontmatter: FrontmatterBox;
+  private readonly outline: DocumentOutline;
   private readonly richEl: HTMLElement;
   private readonly sourceEl: HTMLTextAreaElement;
 
   constructor(private readonly root: HTMLElement, private readonly host: Host) {
     const doc = root.ownerDocument;
     this.frontmatter = new FrontmatterBox(doc, () => this.report());
+    this.outline = new DocumentOutline(root, (pos) => this.withView((view) => {
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + 1)));
+      view.focus();
+      const heading = view.nodeDOM(pos);
+      if (heading instanceof Element) heading.scrollIntoView({ block: "start", inline: "nearest" });
+    }), (available, visible) => host.outlineChanged?.(available, visible));
 
     this.richEl = doc.createElement("div");
     this.richEl.className = "rich";
@@ -362,6 +371,10 @@ export class MarkdownEditor {
 
   isSourceMode(): boolean {
     return this.sourceMode;
+  }
+
+  toggleOutline(): void {
+    this.outline.toggle();
   }
 
   /** Swap between the rendered editor and the raw markdown text. */
@@ -523,8 +536,14 @@ export class MarkdownEditor {
           view: () => ({
             update(view, prev) {
               const docChanged = view.state.doc !== prev.doc;
-              if (docChanged) self.report();
-              if (docChanged || !view.state.selection.eq(prev.selection)) self.reportTableCommands(view.state);
+              if (docChanged) {
+                self.report();
+                self.outline.update(view.state.doc);
+              }
+              if (docChanged || !view.state.selection.eq(prev.selection)) {
+                self.outline.setCurrentPosition(view.state.selection.head);
+                self.reportTableCommands(view.state);
+              }
             },
           }),
         }),
@@ -611,6 +630,8 @@ export class MarkdownEditor {
       this.baseline.state = base;
       this.ydoc = ydoc;
       this.highlights = highlights;
+      this.outline.update(view.state.doc);
+      this.outline.setCurrentPosition(view.state.selection.head);
       this.reportTableCommands(view.state);
     });
   }
@@ -619,6 +640,7 @@ export class MarkdownEditor {
     if (!this.editor) return;
     void this.editor.destroy();
     this.editor = null;
+    this.outline.update(null);
     this.reportTableCommands();
     this.serializer = null;
     this.ydoc?.destroy();
@@ -686,8 +708,15 @@ export class MarkdownEditor {
 
   private tableMenuActions(state: EditorState): TableMenuAction[] {
     const available = availableTableCommands(state);
+    if (!available.length) return [];
+    const { top, left, map, table } = selectedRect(state);
+    const heading = table.nodeAt(map.map[left]!)?.textContent.trim().replace(/\s+/g, " ");
+    const labels: Partial<Record<TableCommand, string>> = {
+      deleteRow: top === 0 ? "Delete Header Row" : `Delete Row ${top}`,
+      deleteColumn: `Delete Column ${heading ? `“${heading}”` : left + 1}`,
+    };
     return tableActions.map(({ label, group, name }) => ({
-      name, label, group, enabled: available.includes(name), run: () => this.run(name),
+      name, group, label: labels[name] ?? label, enabled: available.includes(name), run: () => this.run(name),
     }));
   }
 }

@@ -14,15 +14,7 @@ export function renderMarkdownBody(markdown: string): string {
   }));
 }
 
-export function previewDocument(content: string): string {
-  return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; base-uri 'none'; form-action 'none'">
-<title>Markdown Preview</title>
-<style>
+const exportStyles = `
 :root { color-scheme: light dark; }
 body { font: 16px/1.6 -apple-system, sans-serif; color: CanvasText; background: Canvas; margin: 0; }
 main { max-width: 48rem; padding: 32px; margin: auto; overflow-wrap: anywhere; }
@@ -41,12 +33,22 @@ figure { margin: 1em 0; color-scheme: light; background: #fff; }
 hr { border: 0; border-top: 1px solid GrayText; }
 @media print { :root { color-scheme: light; } main { padding: 0; } h1, h2, h3 { break-after: avoid; } }
 ${codeStyles}
-</style>
+`;
+
+export function standaloneDocument(content: string, styles: string): string {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; base-uri 'none'; form-action 'none'">
+<title>Markdown Preview</title>
+<style>${styles}</style>
 </head>
-<body><main>${content}</main></body>
+<body>${content}</body>
 </html>`;
 }
 
-export function renderMarkdownPreview(markdown: string): string {
-  return previewDocument(renderMarkdownBody(markdown));
+export function previewDocument(content: string): string {
+  return standaloneDocument(`<main>${content}</main>`, exportStyles);
 }

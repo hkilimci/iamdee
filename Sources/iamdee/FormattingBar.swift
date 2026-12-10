@@ -4,27 +4,46 @@ import AppKit
 final class FormattingBar: NSView {
     private weak var editor: EditorWindowController?
     private let inlineCommands = MainMenu.inlineFormattingItems()
+    private let findButton: NSButton
+    let outlineButton: NSButton
+    private var outlineSurface: NSView?
+    private var outlineClearance: NSLayoutConstraint?
     private(set) var controls: [NSButton] = []
     private(set) var surfaces: [NSView] = []
 
     init(editor: EditorWindowController) {
         self.editor = editor
+        findButton = NSButton(image: Self.symbol("magnifyingglass", label: "Find"), target: editor,
+                              action: #selector(EditorWindowController.showFindBar(_:)))
+        outlineButton = NSButton(image: Self.symbol("sidebar.left", label: "Contents"), target: editor,
+                                 action: #selector(EditorWindowController.toggleOutline(_:)))
         super.init(frame: .zero)
 
+        prepare(findButton, label: "Find")
+        findButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        prepare(outlineButton, label: "Show Contents")
+        outlineButton.setButtonType(.pushOnPushOff)
+        outlineButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
         let style = popup("Text Style", title: "Style", items: MainMenu.textStyleItems())
         let inline = inlineCommands.enumerated().map { index, command in
-            let button = NSButton(image: symbol(command.symbol, label: command.item.title),
+            let button = NSButton(image: Self.symbol(command.symbol, label: command.item.title),
                                   target: self, action: #selector(applyInlineFormat(_:)))
             button.tag = index
             prepare(button, label: command.item.title)
-            button.widthAnchor.constraint(equalToConstant: 29).isActive = true
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
+            let preferred = button.widthAnchor.constraint(equalToConstant: 29)
+            preferred.priority = .defaultHigh
+            preferred.isActive = true
             return button
         }
         let lists = popup("Lists", icon: "list.bullet", items: MainMenu.listItems())
         let table = popup("Table", icon: "tablecells", items: MainMenu.tableItems())
         let insert = popup("Insert", title: "Insert", icon: "plus", items: MainMenu.blockItems())
 
-        surfaces = [surface([style] + inline), surface([lists, table, insert])]
+        let textControls = [findButton, style] + inline
+        let blockControls: [NSButton] = [lists, table, insert]
+        controls = textControls + blockControls
+        surfaces = [surface(textControls), surface(blockControls)]
         let groups = NSStackView(views: surfaces)
         groups.spacing = 10
         groups.alignment = .centerY
@@ -40,12 +59,20 @@ final class FormattingBar: NSView {
 
         content.translatesAutoresizingMaskIntoConstraints = false
         addSubview(content)
+        let sidebar = surface([outlineButton])
+        self.outlineSurface = sidebar
+        sidebar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(sidebar)
+        outlineClearance = content.leadingAnchor.constraint(greaterThanOrEqualTo: sidebar.trailingAnchor, constant: 8)
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 12),
             content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             content.topAnchor.constraint(equalTo: topAnchor, constant: 5),
             content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
+            sidebar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            sidebar.centerYAnchor.constraint(equalTo: content.centerYAnchor),
         ])
+        updateOutline(available: false, visible: false)
         setContentHuggingPriority(.required, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .vertical)
     }
@@ -54,14 +81,24 @@ final class FormattingBar: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func enableFormatting(_ enabled: Bool) {
-        controls.forEach { $0.isEnabled = enabled }
+        for button in controls where button !== findButton { button.isEnabled = enabled }
+    }
+
+    func updateOutline(available: Bool, visible: Bool) {
+        outlineSurface?.isHidden = !available
+        outlineClearance?.isActive = available
+        outlineButton.state = visible ? .on : .off
+        outlineButton.contentTintColor = visible ? .controlAccentColor : nil
+        let label = visible ? "Hide Contents" : "Show Contents"
+        outlineButton.toolTip = label
+        outlineButton.setAccessibilityLabel(label)
     }
 
     private func popup(_ label: String, title: String = "", icon: String? = nil, items: [NSMenuItem]) -> NSPopUpButton {
         let button = NSPopUpButton(frame: .zero, pullsDown: true)
         let menu = NSMenu(title: label)
         let face = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        if let icon { face.image = symbol(icon, label: label) }
+        if let icon { face.image = Self.symbol(icon, label: label) }
         menu.addItem(face)
         for item in items {
             item.target = editor
@@ -79,10 +116,9 @@ final class FormattingBar: NSView {
         button.setAccessibilityLabel(label)
         button.heightAnchor.constraint(equalToConstant: 27).isActive = true
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
-        controls.append(button)
     }
 
-    private func symbol(_ name: String, label: String) -> NSImage {
+    private static func symbol(_ name: String, label: String) -> NSImage {
         let image = NSImage(systemSymbolName: name, accessibilityDescription: label)
         let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
         return image?.withSymbolConfiguration(configuration) ?? NSImage()

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 /// A markdown file. NSDocument provides opening, Save As, revert, the edited
-/// dot and the unsaved-changes prompt for untitled documents; the editor page
+/// dot and the filename prompt when saving an untitled document; the editor page
 /// provides the markdown to write.
 ///
 /// Documents with a file save themselves shortly after each change, and pick
@@ -22,6 +22,13 @@ final class Document: NSDocument {
 
     private var persistence = Persistence()
     private var wakeTimer: Timer?
+    private(set) var draftID = UUID()
+    private var draftTask: Task<Void, Never>?
+    private var hasStoredDraft = false
+    var draftStoreOverride: DraftStore?
+    private var draftStore: DraftStore? {
+        draftStoreOverride ?? (NSApp.activationPolicy() == .prohibited ? nil : .standard)
+    }
     /// The status the window shows, updated with every decision.
     private(set) var saveLabel: SaveLabel = .none {
         didSet { if saveLabel != oldValue { editor?.showSaveLabel(saveLabel) } }
@@ -125,6 +132,12 @@ final class Document: NSDocument {
             file = previous
         } else {
             if markSaved { editor.bridge.markSaved(markdown) }
+            if markSaved, fileURL != nil, hasStoredDraft, let draftStore {
+                do {
+                    try draftStore.remove(draftID)
+                    hasStoredDraft = false
+                } catch { NSLog("iamdee: could not remove a saved draft: %@", error.localizedDescription) }
+            }
             if let notice = file.conversionNotice(from: previous) {
                 conversionNotices.append(notice)
                 editor.showNotice(notice)
@@ -180,6 +193,19 @@ final class Document: NSDocument {
 
     /// Closing (or quitting) saves unsaved edits instead of asking about them.
     override func canClose(withDelegate delegate: Any, shouldClose selector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        if fileURL == nil, draftStore != nil, editor != nil {
+            draftTask?.cancel()
+            draftTask = nil
+            Task { @MainActor in
+                do {
+                    try await saveDraft()
+                    Self.answer(delegate, selector, self, shouldClose: true, contextInfo)
+                } catch {
+                    askToClose(withDelegate: delegate, shouldClose: selector, contextInfo: contextInfo)
+                }
+            }
+            return
+        }
         guard let fileURL, let fileType, isDocumentEdited else {
             return super.canClose(withDelegate: delegate, shouldClose: selector, contextInfo: contextInfo)
         }
@@ -191,6 +217,36 @@ final class Document: NSDocument {
                 self.askToClose(withDelegate: delegate, shouldClose: selector, contextInfo: contextInfo)
             }
         }
+    }
+
+    override func close() {
+        draftTask?.cancel()
+        draftTask = nil
+        super.close()
+    }
+
+    func restoreDraft(_ markdown: String, id: UUID) {
+        draftID = id
+        hasStoredDraft = true
+        file = TextFile(text: markdown)
+    }
+
+    func saveDraft() async throws {
+        let result = await serially { [self] () async -> Result<Void, Error> in
+            guard fileURL == nil, let draftStore, let editor else { return .success(()) }
+            do {
+                let markdown = try await editor.bridge.markdown()
+                try draftStore.write(markdown, id: draftID)
+                hasStoredDraft = !markdown.isEmpty
+                file = file.replacingText(markdown)
+                return .success(())
+            } catch is EditorBridge.NotLoaded where !isDocumentEdited {
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
+        try result.get()
     }
 
     private func askToClose(withDelegate delegate: Any, shouldClose selector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
@@ -270,6 +326,15 @@ final class Document: NSDocument {
     func contentChanged(dirty: Bool) {
         if dirty != isDocumentEdited { updateChangeCount(dirty ? .changeDone : .changeCleared) }
         send(.changed(dirty: dirty))
+        if fileURL == nil, draftStore != nil, draftTask == nil, dirty || hasStoredDraft {
+            draftTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self else { return }
+                draftTask = nil
+                do { try await saveDraft() }
+                catch { NSLog("iamdee: could not save a draft: %@", error.localizedDescription) }
+            }
+        }
     }
 
     private func send(_ event: Persistence.Event) {

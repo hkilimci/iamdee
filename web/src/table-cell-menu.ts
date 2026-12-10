@@ -43,11 +43,13 @@ export function tableCellMenu(actions: (state: EditorState) => TableMenuAction[]
 }
 
 class TableCellMenu {
+  private readonly targetHighlight: HTMLElement;
   private readonly guide: HTMLElement;
   private readonly trigger: HTMLButtonElement;
   private readonly menu: HTMLElement;
   private cell: HTMLTableCellElement | null = null;
   private edge: Edge | null = null;
+  private activeAction: HTMLButtonElement | null = null;
 
   constructor(private readonly view: EditorView, private readonly actions: (state: EditorState) => TableMenuAction[]) {
     const doc = view.dom.ownerDocument;
@@ -58,7 +60,15 @@ class TableCellMenu {
     this.menu.setAttribute("aria-label", "Table actions");
     this.menu.hidden = true;
     this.menu.addEventListener("keydown", this.onMenuKey);
+    this.menu.addEventListener("focusin", this.onMenuFocusIn);
     this.menu.addEventListener("focusout", this.onMenuFocusOut);
+    this.menu.addEventListener("pointerover", this.onMenuPointerOver);
+    this.menu.addEventListener("pointerleave", this.onMenuPointerLeave);
+
+    this.targetHighlight = doc.createElement("div");
+    this.targetHighlight.className = "table-target-highlight";
+    this.targetHighlight.setAttribute("aria-hidden", "true");
+    this.targetHighlight.hidden = true;
 
     this.guide = doc.createElement("div");
     this.guide.className = "table-edge-guide";
@@ -80,7 +90,7 @@ class TableCellMenu {
     });
     this.trigger.addEventListener("pointerleave", this.onLeave);
 
-    doc.body.append(this.guide, this.trigger, this.menu);
+    doc.body.append(this.targetHighlight, this.guide, this.trigger, this.menu);
     view.dom.addEventListener("pointerover", this.onHover);
     view.dom.addEventListener("pointermove", this.onHover);
     view.dom.addEventListener("pointerout", this.onLeave);
@@ -113,8 +123,35 @@ class TableCellMenu {
 
   private readonly onMenuFocusOut = (event: FocusEvent) => {
     const next = event.relatedTarget as Node | null;
-    if (!this.menu.hidden && !this.menu.contains(next) && next !== this.trigger) this.hide();
+    if (this.menu.hidden || this.menu.contains(next)) return;
+    if (next === this.trigger) this.setActiveAction(null);
+    else this.hide();
   };
+
+  private readonly onMenuFocusIn = (event: FocusEvent) => {
+    this.setActiveAction(this.menuButton(event.target));
+  };
+
+  private readonly onMenuPointerOver = (event: PointerEvent) => {
+    this.setActiveAction(this.menuButton(event.target) ?? this.menuButton(this.menu.ownerDocument.activeElement));
+  };
+
+  private readonly onMenuPointerLeave = () => {
+    this.setActiveAction(this.menuButton(this.menu.ownerDocument.activeElement));
+  };
+
+  private menuButton(target: EventTarget | null): HTMLButtonElement | null {
+    const button = target instanceof Element ? target.closest<HTMLButtonElement>("button") : null;
+    return button && this.menu.contains(button) && !button.disabled ? button : null;
+  }
+
+  private setActiveAction(button: HTMLButtonElement | null): void {
+    if (button === this.activeAction) return;
+    this.activeAction?.removeAttribute("data-active");
+    this.activeAction = button;
+    button?.setAttribute("data-active", "");
+    if (!this.menu.hidden) this.position();
+  }
 
   openAtSelection(): boolean {
     this.cell = this.findCell(this.view.domAtPos(this.view.state.selection.head).node);
@@ -160,6 +197,9 @@ class TableCellMenu {
       item.type = "button";
       item.setAttribute("role", "menuitem");
       item.textContent = action.label;
+      item.title = action.label;
+      item.dataset.action = action.name;
+      item.dataset.group = action.group;
       if (group === "table") item.className = "destructive";
       item.tabIndex = -1;
       item.disabled = !action.enabled;
@@ -196,6 +236,8 @@ class TableCellMenu {
 
   private close(): void {
     this.menu.hidden = true;
+    this.setActiveAction(null);
+    this.targetHighlight.hidden = true;
     this.trigger.setAttribute("aria-expanded", "false");
   }
 
@@ -212,6 +254,32 @@ class TableCellMenu {
     else this.position();
   }
 
+  private showTarget(cell: HTMLTableCellElement, cellRect: Bounds, table: HTMLTableElement, clip: Bounds): void {
+    const action = this.activeAction?.dataset.action;
+    const group = this.edge ? edges[this.edge].group : this.activeAction?.dataset.group;
+    if ((group !== "row" && group !== "column") || action === "deleteTable") {
+      this.targetHighlight.hidden = true;
+      return;
+    }
+
+    const rect = group === "row" ? cell.parentElement!.getBoundingClientRect() : {
+      left: cellRect.left,
+      right: cellRect.right,
+      top: table.rows[0]!.getBoundingClientRect().top,
+      bottom: table.rows[table.rows.length - 1]!.getBoundingClientRect().bottom,
+    };
+    const left = Math.max(rect.left, clip.left);
+    const right = Math.min(rect.right, clip.right);
+    const top = Math.max(rect.top, clip.top);
+    const bottom = Math.min(rect.bottom, clip.bottom);
+    this.targetHighlight.hidden = right <= left || bottom <= top;
+    this.targetHighlight.dataset.group = group;
+    this.targetHighlight.toggleAttribute("data-destructive", action === "deleteRow" || action === "deleteColumn");
+    Object.assign(this.targetHighlight.style, {
+      left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px`,
+    });
+  }
+
   private readonly position = () => {
     const cell = this.cell;
     if (!cell || !this.view.dom.contains(cell)) {
@@ -220,9 +288,10 @@ class TableCellMenu {
     }
     const win = this.menu.ownerDocument.defaultView!;
     const rect = cell.getBoundingClientRect();
-    const table = cell.closest("table")!.getBoundingClientRect();
-    const clip = { left: Math.max(table.left, 0), right: Math.min(table.right, win.innerWidth),
-      top: Math.max(table.top, 0), bottom: Math.min(table.bottom, win.innerHeight) };
+    const table = cell.closest("table")!;
+    const tableRect = table.getBoundingClientRect();
+    const clip = { left: Math.max(tableRect.left, 0), right: Math.min(tableRect.right, win.innerWidth),
+      top: Math.max(tableRect.top, 0), bottom: Math.min(tableRect.bottom, win.innerHeight) };
     const left = Math.max(rect.left, clip.left);
     const right = Math.min(rect.right, clip.right);
     const top = Math.max(rect.top, clip.top);
@@ -260,7 +329,10 @@ class TableCellMenu {
       this.guide.style.width = `${vertical ? 1 : clip.right - clip.left}px`;
       this.guide.style.height = `${vertical ? clip.bottom - clip.top : 1}px`;
     }
-    if (!this.menu.hidden) positionEditorPopover(this.menu, this.trigger.getBoundingClientRect());
+    if (!this.menu.hidden) {
+      this.showTarget(cell, rect, table, clip);
+      positionEditorPopover(this.menu, this.trigger.getBoundingClientRect());
+    }
   };
 
   destroy(): void {
@@ -274,6 +346,7 @@ class TableCellMenu {
     doc.defaultView!.removeEventListener("blur", this.hide);
     this.trigger.remove();
     this.guide.remove();
+    this.targetHighlight.remove();
     this.menu.remove();
   }
 }

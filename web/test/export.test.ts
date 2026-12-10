@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { setRenderer } from "../src/diagrams";
 import { exportHTML, exportImageSources } from "../src/export";
-import { renderMarkdownPreview } from "../src/markdown/render";
+import { renderMarkdownPreview } from "../src/markdown/finder-preview";
 
 test("preview formats GFM and math without running document HTML", () => {
   const preview = renderMarkdownPreview([
@@ -16,7 +16,9 @@ test("preview formats GFM and math without running document HTML", () => {
   expect(preview).toContain("<table>");
   expect(preview).toContain('<math xmlns="http://www.w3.org/1998/Math/MathML">');
   expect(preview).toContain('display="block"');
-  expect(preview).not.toContain("Front matter");
+  const page = document.createElement("template");
+  page.innerHTML = preview;
+  expect(page.content.querySelector("main")?.textContent).not.toContain("Front matter");
   expect(preview).not.toContain("<script>");
   expect(preview).not.toContain("javascript:");
 });

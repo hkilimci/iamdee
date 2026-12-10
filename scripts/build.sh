@@ -38,6 +38,7 @@ extension="$app/Contents/PlugIns/IamdeeQuickLook.appex"
 mkdir -p "$extension/Contents/MacOS" "$extension/Contents/Resources" build/quick-look
 cp Resources/QuickLook-Info.plist "$extension/Contents/Info.plist"
 cp build/quick-look/preview.js "$extension/Contents/Resources/preview.js"
+cp build/quick-look/preview-diagrams.js "$extension/Contents/Resources/preview-diagrams.js"
 for key in CFBundleVersion CFBundleShortVersionString LSMinimumSystemVersion; do
   value="$(/usr/libexec/PlistBuddy -c "Print :$key" Resources/Info.plist)"
   /usr/libexec/PlistBuddy -c "Add :$key string $value" "$extension/Contents/Info.plist"
@@ -50,7 +51,8 @@ for cpu in "${preview_archs[@]}"; do
   preview_bin="build/quick-look/IamdeeQuickLook-$cpu"
   swiftc -O -target "$cpu-apple-macos$minimum_macos" -parse-as-library -application-extension \
     -module-name IamdeeQuickLook -Xlinker -e -Xlinker _NSExtensionMain \
-    Sources/IamdeeCore/TextFile.swift Sources/IamdeeQuickLook/PreviewProvider.swift -o "$preview_bin"
+    Sources/IamdeeCore/TextFile.swift Sources/iamdee/QuickLookMarkdownRenderer.swift \
+    Sources/IamdeeQuickLook/PreviewProvider.swift -o "$preview_bin"
   preview_bins+=("$preview_bin")
 done
 lipo -create "${preview_bins[@]}" -output "$extension/Contents/MacOS/IamdeeQuickLook"

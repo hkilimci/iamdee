@@ -1,3 +1,3 @@
-import { renderMarkdownPreview } from "./markdown/render";
+import { finderPreviewDocument, renderFinderBody, renderMarkdownPreview } from "./markdown/finder-preview";
 
-Object.assign(globalThis, { renderMarkdownPreview });
+Object.assign(globalThis, { finderPreviewDocument, renderFinderBody, renderMarkdownPreview });

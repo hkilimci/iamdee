@@ -45,3 +45,16 @@ if (!preview.success) {
   for (const log of preview.logs) console.error(log);
   process.exit(1);
 }
+
+// Load the layout engine in the extension's WebKit view only for Mermaid documents.
+const previewDiagrams = await Bun.build({
+  entrypoints: ["./src/preview-diagrams.ts"],
+  outdir: new URL("../build/quick-look/", import.meta.url).pathname,
+  minify: true,
+  target: "browser",
+  format: "iife",
+});
+if (!previewDiagrams.success) {
+  for (const log of previewDiagrams.logs) console.error(log);
+  process.exit(1);
+}

@@ -37,6 +37,7 @@ enum MainMenu {
         let recent = NSMenu(title: "Open Recent")
         recent.addItem(withTitle: "Clear Menu", action: #selector(NSDocumentController.clearRecentDocuments(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Open Recent", action: nil, keyEquivalent: "").submenu = recent
+        menu.addItem(withTitle: "Reopen Closed Draft", action: #selector(AppDelegate.reopenClosedDraft(_:)), keyEquivalent: "").target = NSApp.delegate
         menu.addItem(.separator())
         menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         menu.addItem(withTitle: "Save…", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")

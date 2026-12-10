@@ -22,7 +22,9 @@ make install     # builds build/iamdee.app, copies it to ~/Applications, registe
 
 Type as you would in any word processor. Markdown shortcuts also work as you type: `# ` starts a heading, `- ` a list, `> ` a quote, `` ``` `` a code block, and `**bold**` turns bold when you close it.
 
-iamdee saves as you go. A second after you stop typing, or every five seconds if you keep going, it writes the file. The title bar says "Saving…" until the changes are on disk, then "Saved" for a moment. Cmd-S saves straight away, and closing a window saves instead of asking. If a save fails, the title bar says "Not Saved", and hovering over it shows why. If the editor page crashes, the window reloads it with the file as it was last opened or saved. Any changes not yet saved are lost with the page, and a sheet on the window says so. A new document has no file yet, so it works the usual Mac way (a dot on the close button, a prompt on close) until you save it somewhere. Save As, Revert to Saved, Open Recent and printing work too.
+iamdee saves as you go. A second after you stop typing, or every five seconds if you keep going, it writes the file. The title bar says "Saving…" until the changes are on disk, then "Saved" for a moment. Cmd-S saves straight away, and closing a window saves instead of asking. If a save fails, the title bar says "Not Saved", and hovering over it shows why. If the editor page crashes, the window reloads it with the file as it was last opened or saved. Any changes not yet saved are lost with the page, and a sheet on the window says so. Untitled documents are backed up as drafts while you write and when you close them. iamdee restores drafts at launch, and **File → Reopen Closed Draft** brings back the most recently closed draft. Saving a draft to a file removes its recovery copy. Save As, Revert to Saved, Open Recent and printing work too.
+
+The **Contents** panel appears on the left when the document has headings. Click a heading to jump to it. Use the sidebar button on the left of the toolbar to close or reopen the panel.
 
 Other programs can edit the file while it is open, a coding agent for example. iamdee notices and merges their changes into the window. With nothing unsaved, the window just shows the new version. With unsaved edits, both sides' changes are kept: edits to different paragraphs, list items or table rows combine, your cursor stays where it was, and Cmd-Z undoes only your own edits. If you and the other program change the same paragraph at the same time, the paragraph keeps both changes, which may need tidying. Before writing, a save reads the file one last time, and if someone else has changed it, merges their changes and starts over. A write that lands in the instant between that check and the file being replaced is still overwritten. The window is a few microseconds, but nothing closes it without the other program's cooperation.
 
@@ -75,13 +77,12 @@ Fenced `mermaid` code blocks render as diagrams. Put the cursor in one, or click
 
 After installing iamdee, select a Markdown file in Finder and press Space for a formatted preview. If macOS already uses another extension for Markdown, select iamdee under Quick Look extensions in System Settings.
 
-Use `$...$` for inline LaTeX and a pair of `$$` lines for a display formula. Add formulas in the Markdown source view and double-click a rendered formula to edit its LaTeX. The Finder preview renders formulas along with Markdown tables, lists and code. Mermaid fences appear as source in Finder and render as diagrams in the editor and exports.
+Use `$...$` for inline LaTeX and a pair of `$$` lines for a display formula. Add formulas in the Markdown source view and double-click a rendered formula to edit its LaTeX. The Finder preview uses the editor’s light and dark styles for Markdown, highlighted code, formulas, tables and Mermaid diagrams. Mermaid fences with errors remain readable as code.
 
 Choose **File → Export → PDF** or **HTML** to export the current document, including unsaved edits. Exports include rendered math, Mermaid diagrams and readable local images. If an image is remote or unavailable, the export uses its alt text.
 
 ## TODO
 
-- Document outline with heading navigation
 - Tabbed file management
 - Customizable themes
 

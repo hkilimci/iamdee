@@ -57,6 +57,51 @@ body {
   min-height: 100vh;
 }
 
+[hidden] { display: none !important; }
+
+body:has(> .document-outline:not([hidden])) {
+  --outline-width: clamp(128px, 23vw, 204px);
+  padding-inline-start: var(--outline-width);
+}
+
+.document-outline {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 10;
+  width: var(--outline-width);
+  box-sizing: border-box;
+  padding: 8px;
+  border-inline-end: 1px solid var(--border);
+  background: var(--surface);
+  overflow-y: auto;
+  font: 13px/1.45 var(--font-body);
+}
+
+.document-outline button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 5px 6px;
+}
+
+.outline-title { padding: 3px 6px; color: var(--muted); font-weight: 650; }
+.document-outline nav { margin-block-start: 6px; }
+.document-outline nav button {
+  padding-inline-start: calc(6px + var(--heading-depth) * 8px);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.document-outline button:hover,
+.document-outline button:focus-visible,
+.document-outline button[aria-current] { background: var(--selection); }
+
 .editor-popover {
   position: fixed;
   z-index: 20;
@@ -84,12 +129,27 @@ body {
 .slash-menu [role="option"][aria-selected="true"], .slash-menu [role="option"]:hover { background: var(--selection); }
 .slash-empty { color: var(--muted); }
 
+.table-target-highlight {
+  position: fixed;
+  z-index: 17;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent);
+}
+
+.table-target-highlight[data-destructive] {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 72%, transparent);
+}
+
 .table-edge-guide {
   position: fixed;
   z-index: 18;
   pointer-events: none;
   background: color-mix(in srgb, var(--accent) 65%, transparent);
 }
+
+.table-target-highlight[data-destructive]:not([hidden]) + .table-edge-guide { background: var(--danger); }
 
 .table-cell-trigger {
   position: fixed;
@@ -119,12 +179,19 @@ body {
   text-align: left;
   font: inherit;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .table-cell-menu button:disabled { color: var(--faint); cursor: default; }
 .table-cell-menu button:enabled:hover, .table-cell-menu button:focus-visible { background: var(--selection); }
 .table-cell-menu button.destructive:enabled { color: var(--danger); }
 .table-cell-menu button.destructive:enabled:hover, .table-cell-menu button.destructive:focus-visible {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.table-cell-menu button:is([data-action="deleteRow"], [data-action="deleteColumn"])[data-active] {
+  color: var(--danger);
   background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 .table-cell-menu button:focus-visible, .table-cell-trigger:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
@@ -466,20 +533,13 @@ body.cmd-down .markdown-body a {
   margin: 0;
 }
 
-/* Empty-document hint. */
-
-.markdown-body > p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before {
-  content: "Start writing…";
-  position: absolute;
-  color: var(--faint);
-  pointer-events: none;
-}
-
 .ProseMirror-gapcursor::after {
   border-top-color: var(--text);
 }
 
 @media print {
+  .document-outline { display: none; }
+  body:has(> .document-outline) { padding-inline-start: 0; }
   #editor { max-width: none; padding: 0; }
   .caret { display: none; }
   .markdown-body pre { white-space: pre-wrap; }

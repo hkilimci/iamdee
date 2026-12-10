@@ -1,6 +1,6 @@
 import { headingSlugs } from "./anchors";
-import { renderDiagram } from "./diagrams";
 import { previewDocument, renderMarkdownBody } from "./markdown/render";
+import { renderDiagramsIn } from "./markdown/render-diagrams";
 
 function contentOf(markdown: string): HTMLTemplateElement {
   const template = document.createElement("template");
@@ -24,15 +24,6 @@ export async function exportHTML(markdown: string, images: Record<string, string
     else img.replaceWith(document.createTextNode(img.alt));
   }
 
-  for (const code of template.content.querySelectorAll("pre > code.language-mermaid")) {
-    if (!code.textContent?.trim()) continue;
-    try {
-      const figure = document.createElement("figure");
-      figure.innerHTML = await renderDiagram(code.textContent, false);
-      code.parentElement?.replaceWith(figure);
-    } catch {
-      // Preserve the source of invalid diagrams in the exported document.
-    }
-  }
+  await renderDiagramsIn(template.content, false);
   return previewDocument(template.innerHTML);
 }

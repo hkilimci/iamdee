@@ -52,11 +52,15 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
             (self?.document as? Document)?.contentChanged(dirty: dirty)
         }
         bridge.onTableCommandsChanged = { [weak self] commands in self?.tableCommands = Set(commands) }
+        bridge.onOutlineChanged = { [weak self] available, visible in
+            self?.formattingBar.updateOutline(available: available, visible: visible)
+        }
         bridge.onOpenLink = { [weak self] url in LinkOpener.open(url, from: self?.window) }
         bridge.onRenameAgent = { id, name in AgentEdits.shared.rename(id: id, to: name) }
         bridge.onCrash = { [weak self] in
             self?.sourceMode = false
             self?.tableCommands = []
+            self?.formattingBar.updateOutline(available: false, visible: false)
             (self?.document as? Document)?.editorCrashed()
         }
     }
@@ -175,6 +179,8 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     @objc func toggleSourceMode(_ sender: Any?) {
         Task { sourceMode = await bridge.toggleSource() }
     }
+
+    @objc func toggleOutline(_ sender: Any?) { bridge.toggleOutline() }
 
     /// Remote images are blocked until asked for, one window at a time.
     @objc func loadRemoteImages(_ sender: Any?) { bridge.allowRemoteImages() }

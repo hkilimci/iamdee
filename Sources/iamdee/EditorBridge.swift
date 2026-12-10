@@ -14,6 +14,7 @@ final class EditorBridge: NSObject {
     /// undoing every edit.
     var onChange: ((Bool) -> Void)?
     var onTableCommandsChanged: (([String]) -> Void)?
+    var onOutlineChanged: ((_ available: Bool, _ visible: Bool) -> Void)?
     /// Called with every link the page asks to open or WebKit tries to
     /// follow, with `iamdee://file/` URLs turned back into file URLs.
     var onOpenLink: ((URL) -> Void)?
@@ -150,6 +151,8 @@ final class EditorBridge: NSObject {
         (try? await webView.callAsyncJavaScript("return await iamdee.toggleSource()", contentWorld: .page) as? Bool) ?? false
     }
 
+    func toggleOutline() { call("iamdee.toggleOutline()") }
+
     /// Undo or redo in whichever view is active.
     func history(_ direction: String) {
         call(
@@ -237,6 +240,10 @@ final class EditorBridge: NSObject {
             onChange?(body["dirty"] as? Bool ?? false)
         case "tableCommandsChanged":
             if let commands = body["commands"] as? [String] { onTableCommandsChanged?(commands) }
+        case "outlineChanged":
+            if let available = body["available"] as? Bool, let visible = body["visible"] as? Bool {
+                onOutlineChanged?(available, visible)
+            }
         case "renameAgent":
             if let id = body["id"] as? String, let name = body["name"] as? String { onRenameAgent?(id, name) }
         case "openLink":

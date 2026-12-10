@@ -19,6 +19,7 @@ type Message =
   | { type: "ready" }
   | { type: "changed"; dirty: boolean }
   | { type: "tableCommandsChanged"; commands: readonly string[] }
+  | { type: "outlineChanged"; available: boolean; visible: boolean }
   | { type: "openLink"; href: string }
   | { type: "renameAgent"; id: string; name: string };
 
@@ -39,6 +40,7 @@ const root = document.getElementById("editor")!;
 const editor = new MarkdownEditor(root, {
   changed: (dirty) => post({ type: "changed", dirty }),
   tableCommandsChanged: (commands) => post({ type: "tableCommandsChanged", commands }),
+  outlineChanged: (available, visible) => post({ type: "outlineChanged", available, visible }),
   renameAgent: (id, name) => post({ type: "renameAgent", id, name }),
   openLink(href) {
     if (href.startsWith("#")) {
@@ -109,6 +111,7 @@ const api = {
   insertImages: (images: Image[]) => editor.insertImages(images, dropPoint),
   selectedLink: () => editor.selectedLink(),
   toggleSource: () => editor.toggleSource(),
+  toggleOutline: () => editor.toggleOutline(),
   isSourceMode: () => editor.isSourceMode(),
   focus: () => editor.focus(),
   /** Show remote images, which are blocked until the user asks for them. */

@@ -70,7 +70,9 @@ struct SelfTest {
         document.close()
 
         try await slashFormatting(in: url.deletingLastPathComponent())
+        try await outlineNavigation(in: url.deletingLastPathComponent())
         try await tableCellActions(in: url.deletingLastPathComponent())
+        try await draftRecovery(in: url.deletingLastPathComponent())
         try await coEditing(in: url.deletingLastPathComponent())
         try await agentProcesses(in: url.deletingLastPathComponent())
         try await fileFormats(in: url.deletingLastPathComponent())
@@ -120,6 +122,16 @@ struct SelfTest {
 
         editor.toggleSourceMode(nil)
         try await until("formatting controls are disabled in Markdown source") { !italic.isEnabled && !styles.isEnabled }
+        if let find = items.first, let action = find.action,
+           let stack = editor.window?.contentView as? NSStackView,
+           let findBar = stack.arrangedSubviews.first(where: { $0 is FindBar }) as? FindBar {
+            check(find.toolTip == "Find" && find.image != nil && find.isEnabled
+                    && NSApp.sendAction(action, to: find.target, from: find) && !findBar.isHidden,
+                  "the leftmost toolbar button opens Find in source mode")
+            findBar.onClose?()
+        } else {
+            check(false, "the formatting toolbar shows a Find button")
+        }
         editor.toggleSourceMode(nil)
         try await until("formatting controls are enabled again in the rendered editor") { italic.isEnabled && styles.isEnabled }
 
@@ -218,6 +230,16 @@ struct SelfTest {
         try await until("the empty document is editable") {
             try await js(page, "return !!document.querySelector('.ProseMirror > p')") as? Bool == true
         }
+        check(try await js(page, """
+            const paragraph = document.querySelector('.ProseMirror > p');
+            const hint = getComputedStyle(paragraph, '::before').content;
+            return (hint === 'none' || hint === 'normal')
+                && getComputedStyle(document.querySelector('#editor .source')).display === 'none'
+                && getComputedStyle(document.querySelector('#editor .frontmatter')).display === 'none';
+            """) as? Bool == true, "a new document shows one writing area without a placeholder")
+        check(try await js(page, """
+            return document.querySelector('.document-outline').hidden && getComputedStyle(document.body).paddingLeft === '0px';
+            """) as? Bool == true, "a document without headings reserves no space for Contents")
         try await js(page, """
             const editor = document.querySelector('.ProseMirror');
             editor.focus();
@@ -252,6 +274,136 @@ struct SelfTest {
         try await until("arrow keys and Enter apply the selected insert command") {
             try await js(page, "return !!document.querySelector('.ProseMirror > h2')") as? Bool == true
         }
+        try await until("the outline shows the new heading") {
+            try await js(page, "return document.querySelector('.document-outline [data-heading]')?.textContent") as? String == "Heading 2"
+        }
+        try await js(page, """
+            document.querySelector('.document-outline [data-heading]').click();
+            document.execCommand('insertText', false, 'Overview');
+            return true;
+            """)
+        try await until("clicking a heading moves the caret and typing updates the outline") {
+            try await js(page, """
+                return document.querySelector('.ProseMirror > h2')?.textContent === 'Overview'
+                    && document.querySelector('.document-outline [data-heading]')?.textContent === 'Overview';
+                """) as? Bool == true
+        }
+    }
+
+    private mutating func outlineNavigation(in folder: URL) async throws {
+        let file = folder.appending(path: "outline.md")
+        let before = (1...7).map { "Introduction \($0).\n\n" }.joined()
+        let after = (1...36).map { "Details \($0).\n\n" }.joined()
+        try ("# Start\n\n" + before + "## Target\n\n" + after).write(to: file, atomically: true, encoding: .utf8)
+        let (document, page) = try await openRendered(file)
+        defer { document.close() }
+        let editor = document.windowControllers.first as! EditorWindowController
+        let bar = editor.formattingBar
+        let toggle = bar.outlineButton
+        try await until("the native sidebar button shows the open panel state") {
+            !toggle.isHiddenOrHasHiddenAncestor && toggle.state == .on
+        }
+        if let window = editor.window, let content = window.contentView, let formatting = bar.surfaces.first {
+            let originalSize = content.frame.size
+            window.setContentSize(NSSize(width: window.minSize.width, height: originalSize.height))
+            content.layoutSubtreeIfNeeded()
+            let sidebar = bar.convert(toggle.bounds, from: toggle)
+            let rightGroup = bar.convert(formatting.bounds, from: formatting)
+            check(toggle.image?.isValid == true && sidebar.minX >= 0 && sidebar.maxX < rightGroup.minX,
+                  "the native sidebar icon sits to the left of the formatting groups at minimum width")
+            window.setContentSize(originalSize)
+        }
+        try await until("two outline headings are shown") {
+            try await js(page, "return document.querySelectorAll('.document-outline:not([hidden]) [data-heading]').length") as? Int == 2
+        }
+        check(try await js(page, """
+            window.scrollTo(0, 0);
+            const target = document.querySelector('.ProseMirror h2').getBoundingClientRect();
+            return target.top > 100 && target.bottom < innerHeight;
+            """) as? Bool == true, "the target heading is visible below the top before the jump")
+        try await js(page, "document.querySelector('.document-outline [data-heading=\"1\"]').click(); return true;")
+        try await until("the outline jumps to a heading already in the viewport and marks it current") {
+            try await js(page, """
+                const target = document.querySelector('.ProseMirror h2');
+                return Math.abs(target.getBoundingClientRect().top) <= 2
+                    && target.contains(getSelection().anchorNode)
+                    && document.querySelector('.document-outline [aria-current="location"]')?.textContent === 'Target';
+                """) as? Bool == true
+        }
+        let action = #selector(EditorWindowController.toggleOutline(_:))
+        NSApp.sendAction(action, to: toggle.target, from: toggle)
+        try await until("the sidebar button hides Contents and frees the document width") {
+            guard toggle.state == .off, !toggle.isHiddenOrHasHiddenAncestor else { return false }
+            return try await js(page, """
+                return document.querySelector('.document-outline').hidden && getComputedStyle(document.body).paddingLeft === '0px';
+                """) as? Bool == true
+        }
+        NSApp.sendAction(action, to: toggle.target, from: toggle)
+        try await until("the sidebar button reopens Contents and keeps the current heading") {
+            guard toggle.state == .on else { return false }
+            return try await js(page, """
+                const panel = document.querySelector('.document-outline');
+                return !panel.hidden && !panel.querySelector('.outline-toggle')
+                    && panel.querySelector('[aria-current="location"]')?.textContent === 'Target';
+                """) as? Bool == true
+        }
+        try await editor.bridge.loadAndWait("Plain text\n", directory: nil)
+        try await until("Contents and its toolbar button disappear without headings") {
+            guard toggle.isHiddenOrHasHiddenAncestor else { return false }
+            return try await js(page, """
+                return document.querySelector('.document-outline').hidden && getComputedStyle(document.body).paddingLeft === '0px';
+                """) as? Bool == true
+        }
+    }
+
+    private mutating func draftRecovery(in folder: URL) async throws {
+        let drafts = DraftStore(folder: folder.appending(path: "test-drafts", directoryHint: .isDirectory))
+        let controller = NSDocumentController.shared
+        let type = "net.daringfireball.markdown"
+        let document = try controller.makeUntitledDocument(ofType: type) as! Document
+        document.draftStoreOverride = drafts
+        document.makeWindowControllers()
+        let editor = document.windowControllers.first as! EditorWindowController
+        let page = editor.bridge.webView
+        let id = document.draftID
+        try await until("the untitled draft is ready") {
+            try await js(page, "return !!document.querySelector('.ProseMirror > p')") as? Bool == true
+        }
+        try await js(page, """
+            document.querySelector('.ProseMirror').focus();
+            document.execCommand('insertText', false, 'Draft note');
+            return true;
+            """)
+        try await until("untitled text is saved in the recovery store") {
+            try drafts.read(id) == "Draft note\n"
+        }
+        try await js(page, "document.execCommand('insertText', false, ' to keep'); return true;")
+        let answer = CloseAnswer()
+        document.canClose(withDelegate: answer, shouldClose: #selector(CloseAnswer.document(_:shouldClose:contextInfo:)), contextInfo: nil)
+        try await until("an untitled document can close without a save dialog") { answer.shouldClose == true }
+        let text = try drafts.read(id)
+        check(try text == "Draft note to keep\n" && drafts.available() == [id], "closing preserves the latest draft text")
+        document.close()
+
+        let reopened = try controller.makeUntitledDocument(ofType: type) as! Document
+        reopened.draftStoreOverride = drafts
+        reopened.restoreDraft(text, id: id)
+        reopened.makeWindowControllers()
+        defer { reopened.close() }
+        let reopenedEditor = reopened.windowControllers.first as! EditorWindowController
+        try await until("the draft reopens as an untitled document") {
+            try await reopenedEditor.bridge.markdown() == text && reopened.fileURL == nil
+        }
+
+        let destination = folder.appending(path: "saved-draft.md")
+        try await withCheckedThrowingContinuation { (completion: CheckedContinuation<Void, Error>) in
+            reopened.save(to: destination, ofType: type, for: .saveAsOperation) { error in
+                if let error { completion.resume(throwing: error) }
+                else { completion.resume() }
+            }
+        }
+        check(try drafts.available().isEmpty && String(contentsOf: destination, encoding: .utf8) == text,
+              "saving a recovered draft as a file removes the recovery copy")
     }
 
     private mutating func tableCellActions(in folder: URL) async throws {
@@ -292,7 +444,25 @@ struct SelfTest {
             return menu?.querySelector('button')?.textContent === 'Add Row Above' && !menu.textContent.includes('Column');
             """) as? Bool == true, "the top edge prioritizes row insertion above the cell")
         check(try await hasDestructiveTableAction(on: page), "the row menu ends with a red Delete Table action")
-        try await chooseTableCellAction("Add Row Above", on: page)
+        check(try await js(page, """
+            const table = document.querySelector('.ProseMirror table');
+            const marker = document.querySelector('.table-target-highlight');
+            const row = table.rows[2].getBoundingClientRect(), shown = marker.getBoundingClientRect();
+            const menu = document.querySelector('.table-cell-menu:not([hidden])');
+            const action = menu.querySelector('[data-action=deleteRow]');
+            const neutral = getComputedStyle(marker).backgroundColor;
+            const matches = !marker.hidden && !marker.hasAttribute('data-destructive') && marker.dataset.group === 'row'
+                && Math.abs(shown.left - row.left) <= 1 && Math.abs(shown.right - row.right) <= 1
+                && Math.abs(shown.top - row.top) <= 1 && Math.abs(shown.bottom - row.bottom) <= 1;
+            table.rows[1].cells[0].dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse'}));
+            const pinned = Math.abs(marker.getBoundingClientRect().top - row.top) <= 1;
+            action.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'}));
+            const turnsRed = marker.hasAttribute('data-destructive') && getComputedStyle(marker).backgroundColor !== neutral;
+            menu.dispatchEvent(new PointerEvent('pointerleave'));
+            return matches && pinned && action.textContent === 'Delete Row 2' && turnsRed
+                && !marker.hasAttribute('data-destructive');
+            """) as? Bool == true, "the pinned row shows its data row number and previews deletion on hover")
+        try await chooseTableCellAction("addRowAbove", on: page)
         try await until("the table menu inserts a row relative to the hovered cell") {
             try await js(page, """
                 const table = document.querySelector('.ProseMirror table');
@@ -306,14 +476,15 @@ struct SelfTest {
         check(try await js(page, """
             return document.querySelector('.table-cell-menu:not([hidden]) button')?.textContent === 'Add Row Below';
             """) as? Bool == true, "the bottom edge prioritizes row insertion below the cell")
-        try await chooseTableCellAction("Delete Row", on: page)
+        try await chooseTableCellAction("deleteRow", on: page)
         try await until("the table menu deletes the targeted row") {
             try await js(page, "return document.querySelector('.ProseMirror table').rows.length") as? Int == 3
         }
 
         try await openTableCellMenu(on: page, row: 0, column: 1, edge: "top")
         check(try await js(page, """
-            return [...document.querySelectorAll('.table-cell-menu:not([hidden]) button:disabled')].some(b => b.textContent === 'Delete Row');
+            const action = document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteRow]');
+            return action?.disabled && action.textContent === 'Delete Header Row';
             """) as? Bool == true, "the cell menu protects the Markdown header row")
         try await js(page, "document.querySelector('.table-cell-trigger').click(); return true;")
 
@@ -326,7 +497,22 @@ struct SelfTest {
                 && menu?.querySelector('button')?.textContent === 'Add Column Left' && !menu.textContent.includes('Row');
             """) as? Bool == true, "the left edge aligns a vertical guide and offers column actions")
         check(try await hasDestructiveTableAction(on: page), "the column menu ends with a red Delete Table action")
-        try await chooseTableCellAction("Delete Column", on: page)
+        check(try await js(page, """
+            const table = document.querySelector('.ProseMirror table');
+            const marker = document.querySelector('.table-target-highlight');
+            const header = table.rows[0].cells[1].getBoundingClientRect();
+            const last = table.rows[table.rows.length - 1].cells[1].getBoundingClientRect();
+            const shown = marker.getBoundingClientRect();
+            const action = document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteColumn]');
+            const neutral = getComputedStyle(marker).backgroundColor;
+            const matches = !marker.hidden && !marker.hasAttribute('data-destructive') && marker.dataset.group === 'column'
+                && Math.abs(shown.left - header.left) <= 1 && Math.abs(shown.right - header.right) <= 1
+                && Math.abs(shown.top - header.top) <= 1 && Math.abs(shown.bottom - last.bottom) <= 1;
+            action.focus({preventScroll: true});
+            return matches && action.textContent === 'Delete Column “Count”' && marker.hasAttribute('data-destructive')
+                && getComputedStyle(marker).backgroundColor !== neutral;
+            """) as? Bool == true, "the full column shows its header label and previews deletion on keyboard focus")
+        try await chooseTableCellAction("deleteColumn", on: page)
         try await until("the cell menu deletes the column it was opened from") {
             try await js(page, """
                 const row = document.querySelector('.ProseMirror table').rows[0];
@@ -339,9 +525,9 @@ struct SelfTest {
             return document.querySelector('.table-cell-menu:not([hidden]) button')?.textContent === 'Add Column Right';
             """) as? Bool == true, "the right edge prioritizes column insertion to the right")
         check(try await js(page, """
-            return [...document.querySelectorAll('.table-cell-menu button:disabled')].some(b => b.textContent === 'Delete Column');
+            return document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteColumn]')?.disabled;
             """) as? Bool == true, "the cell menu protects the last column")
-        try await chooseTableCellAction("Add Column Right", on: page)
+        try await chooseTableCellAction("addColumnRight", on: page)
         try await until("the cell menu can add a column beside the last one") {
             try await js(page, "return document.querySelector('.ProseMirror table').rows[0].cells.length") as? Int == 2
         }
@@ -352,7 +538,10 @@ struct SelfTest {
             """
         let original = try await js(page, snapshot) as? String ?? ""
         try await openTableCellMenu(on: page, row: 1, column: 1, edge: "right")
-        try await chooseTableCellAction("Delete Table", on: page)
+        check(try await js(page, """
+            return document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteColumn]')?.textContent === 'Delete Column 2';
+            """) as? Bool == true, "a blank column header falls back to its column number")
+        try await chooseTableCellAction("deleteTable", on: page)
         try await until("Delete Table removes the table and keeps the surrounding text") {
             try await js(page, """
                 return !document.querySelector('.ProseMirror table') && document.querySelector('.ProseMirror p')?.textContent === 'Intro';
@@ -392,7 +581,7 @@ struct SelfTest {
     private func chooseTableCellAction(_ action: String, on page: WKWebView) async throws {
         let selected = try await page.callAsyncJavaScript("""
             const item = [...document.querySelectorAll('.table-cell-menu:not([hidden]) button:enabled')]
-                .find(button => button.textContent === action);
+                .find(button => button.dataset.action === action);
             item?.click();
             return !!item;
             """, arguments: ["action": action], contentWorld: .page) as? Bool
@@ -642,6 +831,15 @@ struct SelfTest {
         check(html.contains("data:image/png;base64,"), "HTML export embeds local image bytes")
         check(html.contains("<span class=\"hljs-keyword\">let</span>") && html.contains("--syntax-keyword:"),
               "HTML export includes code token colors")
+
+        let previewResources = Bundle.main.builtInPlugInsURL!
+            .appending(path: "IamdeeQuickLook.appex/Contents/Resources", directoryHint: .isDirectory)
+        let preview = try await QuickLookMarkdownRenderer.render(source, resources: previewResources)
+        check(preview.contains("<main id=\"editor\" class=\"markdown-body\">")
+                && preview.contains("data-language=\"swift\"") && preview.contains("hljs-keyword")
+                && preview.contains("<math"), "Quick Look uses the editor layout and syntax colors")
+        check(preview.contains("<figure class=\"diagram\"><svg") && !preview.contains("<code class=\"language-mermaid\">"),
+              "Quick Look renders Mermaid using the packaged WebKit renderer")
 
         let destination = scratch.appending(path: "export.pdf")
         try await MarkdownPDF().write(html, to: destination, printInfo: document.printInfo)
