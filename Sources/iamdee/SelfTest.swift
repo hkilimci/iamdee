@@ -65,8 +65,12 @@ struct SelfTest {
         try await save(document)
         check(try String(contentsOf: url, encoding: .utf8) == "# **Changed on disk**\n", "menu formatting commands apply")
 
+        try await toolbarFormatting(editor, page)
+        try await save(document)
         document.close()
 
+        try await slashFormatting(in: url.deletingLastPathComponent())
+        try await tableCellActions(in: url.deletingLastPathComponent())
         try await coEditing(in: url.deletingLastPathComponent())
         try await agentProcesses(in: url.deletingLastPathComponent())
         try await fileFormats(in: url.deletingLastPathComponent())
@@ -87,6 +91,314 @@ struct SelfTest {
             try? FileManager.default.removeItem(at: file)
         }
         return failures == 0
+    }
+
+    private mutating func toolbarFormatting(_ editor: EditorWindowController, _ page: WKWebView) async throws {
+        let bar = editor.formattingBar
+        let items = bar.controls
+        guard let italic = items.first(where: { $0.toolTip == "Italic" }), let action = italic.action,
+              let styles = items.first(where: { $0.toolTip == "Text Style" }) as? NSPopUpButton,
+              let styleMenu = styles.menu, let heading = styleMenu.item(withTitle: "Heading 2") else {
+            check(false, "the formatting toolbar shows inline commands and text styles")
+            return
+        }
+
+        try await js(page, """
+            const text = document.querySelector('.ProseMirror h1 strong').firstChild;
+            document.querySelector('.ProseMirror').focus();
+            getSelection().setBaseAndExtent(text, 8, text, 10);
+            return true;
+            """)
+        check(NSApp.sendAction(action, to: italic.target, from: italic), "the toolbar dispatches an inline command")
+        try await until("the toolbar formats only the selected word") {
+            try await js(page, "return document.querySelector('.ProseMirror h1 em')?.textContent") as? String == "on"
+        }
+        styleMenu.performActionForItem(at: styleMenu.index(of: heading))
+        try await until("the toolbar applies the chosen heading level") {
+            try await js(page, "return document.querySelector('.ProseMirror h2')?.textContent") as? String == "Changed on disk"
+        }
+
+        editor.toggleSourceMode(nil)
+        try await until("formatting controls are disabled in Markdown source") { !italic.isEnabled && !styles.isEnabled }
+        editor.toggleSourceMode(nil)
+        try await until("formatting controls are enabled again in the rendered editor") { italic.isEnabled && styles.isEnabled }
+
+        if #available(macOS 26, *) {
+            check(bar.surfaces.count == 2 && bar.surfaces.allSatisfy { $0 is NSGlassEffectView },
+                  "formatting groups use native glass surfaces")
+        }
+        if let window = editor.window, let content = window.contentView {
+            let originalSize = content.frame.size
+            window.setContentSize(NSSize(width: window.minSize.width, height: originalSize.height))
+            content.layoutSubtreeIfNeeded()
+            let surfacesFit = bar.surfaces.allSatisfy { surface in
+                let frame = bar.convert(surface.bounds, from: surface)
+                return !frame.isEmpty && bar.bounds.insetBy(dx: -1, dy: -1).contains(frame)
+            }
+            check(surfacesFit, "both glass groups fit in the minimum-width window")
+            window.setContentSize(originalSize)
+        }
+        guard let tables = items.first(where: { $0.toolTip == "Table" }) as? NSPopUpButton,
+              let tableMenu = tables.menu,
+              let insert = tableMenu.item(withTitle: "Insert Table"),
+              let addRow = tableMenu.item(withTitle: "Add Row Below"),
+              let deleteColumn = tableMenu.item(withTitle: "Delete Column") else {
+            check(false, "the toolbar offers table row and column commands")
+            return
+        }
+        check(!editor.validateMenuItem(addRow), "table commands are disabled outside a table")
+        tableMenu.performActionForItem(at: tableMenu.index(of: insert))
+        try await until("the toolbar inserts a table") {
+            try await js(page, "return !!document.querySelector('.ProseMirror table')") as? Bool == true
+        }
+        let size = try await js(page, """
+            const table = document.querySelector('.ProseMirror table');
+            const paragraph = table.querySelector('td p');
+            document.querySelector('.ProseMirror').focus();
+            getSelection().collapse(paragraph, 0);
+            return [table.rows.length, table.rows[0].cells.length];
+            """) as? [Int] ?? []
+        guard size.count == 2 else {
+            check(false, "the inserted table has body cells")
+            return
+        }
+        try await until("the selected cell enables row and column commands") {
+            editor.validateMenuItem(addRow) && editor.validateMenuItem(deleteColumn)
+        }
+        tableMenu.performActionForItem(at: tableMenu.index(of: addRow))
+        try await until("the toolbar adds a row beside the selected cell") {
+            try await js(page, "return document.querySelector('.ProseMirror table').rows.length") as? Int == size[0] + 1
+        }
+        tableMenu.performActionForItem(at: tableMenu.index(of: deleteColumn))
+        try await until("the toolbar deletes the selected column") {
+            try await js(page, "return document.querySelector('.ProseMirror table').rows[0].cells.length") as? Int == size[1] - 1
+        }
+
+        try await js(page, """
+            const paragraph = document.querySelector('.ProseMirror td p');
+            document.querySelector('.ProseMirror').focus();
+            getSelection().collapse(paragraph, 0);
+            document.execCommand('insertText', false, '/');
+            return true;
+            """)
+        try await until("slash offers insertions for the selected table cell") {
+            try await js(page, """
+                return [...document.querySelectorAll('.slash-menu:not([hidden]) [role=option]')]
+                    .some(option => option.textContent === 'Add Row Below');
+                """) as? Bool == true
+        }
+        try await js(page, "document.execCommand('insertText', false, 'rowbelow'); return true;")
+        try await until("typing filters the slash menu") {
+            try await js(page, "return document.querySelectorAll('.slash-menu:not([hidden]) [role=option]').length") as? Int == 1
+        }
+        try await js(page, """
+            document.querySelector('.ProseMirror').dispatchEvent(new KeyboardEvent('keydown', {
+                key: 'Enter', bubbles: true, cancelable: true,
+            }));
+            return true;
+            """)
+        try await until("the slash menu inserts a row and consumes the trigger") {
+            try await js(page, """
+                const table = document.querySelector('.ProseMirror table');
+                return document.querySelector('.slash-menu').hidden && !table.textContent.includes('/rowbelow')
+                    ? table.rows.length : 0;
+                """) as? Int == size[0] + 2
+        }
+
+    }
+
+    private mutating func slashFormatting(in folder: URL) async throws {
+        let file = folder.appending(path: "slash-menu.md")
+        try "".write(to: file, atomically: true, encoding: .utf8)
+        let document = try await NSDocumentController.shared.openDocument(withContentsOf: file, display: false).0 as! Document
+        document.makeWindowControllers()
+        defer { document.close() }
+        let editor = document.windowControllers.first as! EditorWindowController
+        let page = editor.bridge.webView
+        try await until("the empty document is editable") {
+            try await js(page, "return !!document.querySelector('.ProseMirror > p')") as? Bool == true
+        }
+        try await js(page, """
+            const editor = document.querySelector('.ProseMirror');
+            editor.focus();
+            editor.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+            return true;
+            """)
+        try await until("the slash menu opens in normal text") {
+            try await js(page, "return document.querySelector('.slash-menu:not([hidden])')?.textContent.includes('Heading 1')") as? Bool == true
+        }
+        let positions = try await js(page, """
+            const rect = document.querySelector('.slash-menu').getBoundingClientRect();
+            const glyph = document.createRange();
+            const text = document.querySelector('.ProseMirror > p:last-child').firstChild;
+            glyph.setStart(text, 0);
+            glyph.setEnd(text, 1);
+            const caret = glyph.getBoundingClientRect();
+            return [rect.top, rect.bottom, caret.top, caret.bottom];
+            """) as? [Double] ?? []
+        check(positions.count == 4 && min(abs(positions[0] - positions[3]), abs(positions[2] - positions[1])) <= 12,
+              "the slash menu opens next to the typed glyph (\(positions))")
+        try await js(page, "document.execCommand('insertText', false, 'heading'); return true;")
+        try await until("filtering normal text leaves the three headings") {
+            try await js(page, "return document.querySelectorAll('.slash-menu:not([hidden]) [role=option]').length") as? Int == 3
+        }
+        try await js(page, """
+            const editor = document.querySelector('.ProseMirror');
+            for (const key of ['ArrowDown', 'Enter']) {
+                editor.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+            }
+            return true;
+            """)
+        try await until("arrow keys and Enter apply the selected insert command") {
+            try await js(page, "return !!document.querySelector('.ProseMirror > h2')") as? Bool == true
+        }
+    }
+
+    private mutating func tableCellActions(in folder: URL) async throws {
+        let file = folder.appending(path: "table-cell-actions.md")
+        try "Intro\n\n| Item | Count |\n| - | - |\n| Pen | 2 |\n| Book | 3 |\n".write(to: file, atomically: true, encoding: .utf8)
+        let document = try await NSDocumentController.shared.openDocument(withContentsOf: file, display: false).0 as! Document
+        document.makeWindowControllers()
+        defer { document.close() }
+        let page = (document.windowControllers.first as! EditorWindowController).bridge.webView
+        try await until("the table cell fixture renders") {
+            try await js(page, "return document.querySelector('.ProseMirror table')?.rows.length") as? Int == 3
+        }
+        let triggerPosition = try await js(page, """
+            const editor = document.querySelector('.ProseMirror');
+            const intro = editor.querySelector('p');
+            editor.focus();
+            getSelection().collapse(intro.firstChild, 0);
+            const cell = editor.querySelector('table').rows[2].cells[1];
+            const anchor = cell.getBoundingClientRect();
+            cell.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse',
+                clientX: anchor.right - 1, clientY: anchor.top + anchor.height / 2}));
+            const trigger = document.querySelector('.table-cell-trigger');
+            const fromRight = trigger.dataset.edge === 'right';
+            cell.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse',
+                clientX: anchor.left + anchor.width / 2, clientY: anchor.top + 1}));
+            cell.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: trigger}));
+            const button = trigger.getBoundingClientRect();
+            const guide = document.querySelector('.table-edge-guide').getBoundingClientRect();
+            return fromRight && trigger.dataset.edge === 'top' && !trigger.hidden && intro.contains(getSelection().anchorNode)
+                && Math.abs(button.top + button.height / 2 - anchor.top) <= 1
+                && Math.abs(guide.top - anchor.top) <= 1 && guide.width > guide.height;
+            """) as? Bool == true
+        check(triggerPosition, "moving inside a cell switches to a horizontal guide without moving the caret")
+
+        try await js(page, "document.querySelector('.table-cell-trigger').click(); return true;")
+        check(try await js(page, """
+            const menu = document.querySelector('.table-cell-menu:not([hidden])');
+            return menu?.querySelector('button')?.textContent === 'Add Row Above' && !menu.textContent.includes('Column');
+            """) as? Bool == true, "the top edge prioritizes row insertion above the cell")
+        check(try await hasDestructiveTableAction(on: page), "the row menu ends with a red Delete Table action")
+        try await chooseTableCellAction("Add Row Above", on: page)
+        try await until("the table menu inserts a row relative to the hovered cell") {
+            try await js(page, """
+                const table = document.querySelector('.ProseMirror table');
+                return table.rows.length === 4 && table.rows[2].cells[0].textContent === ''
+                    && table.rows[3].cells[0].textContent === 'Book'
+                    && document.querySelector('.table-cell-trigger').hidden;
+                """) as? Bool == true
+        }
+
+        try await openTableCellMenu(on: page, row: 2, column: 0, edge: "bottom")
+        check(try await js(page, """
+            return document.querySelector('.table-cell-menu:not([hidden]) button')?.textContent === 'Add Row Below';
+            """) as? Bool == true, "the bottom edge prioritizes row insertion below the cell")
+        try await chooseTableCellAction("Delete Row", on: page)
+        try await until("the table menu deletes the targeted row") {
+            try await js(page, "return document.querySelector('.ProseMirror table').rows.length") as? Int == 3
+        }
+
+        try await openTableCellMenu(on: page, row: 0, column: 1, edge: "top")
+        check(try await js(page, """
+            return [...document.querySelectorAll('.table-cell-menu:not([hidden]) button:disabled')].some(b => b.textContent === 'Delete Row');
+            """) as? Bool == true, "the cell menu protects the Markdown header row")
+        try await js(page, "document.querySelector('.table-cell-trigger').click(); return true;")
+
+        try await openTableCellMenu(on: page, row: 0, column: 1, edge: "left")
+        check(try await js(page, """
+            const cell = document.querySelector('.ProseMirror table').rows[0].cells[1].getBoundingClientRect();
+            const guide = document.querySelector('.table-edge-guide').getBoundingClientRect();
+            const menu = document.querySelector('.table-cell-menu:not([hidden])');
+            return Math.abs(guide.left - cell.left) <= 1 && guide.height > guide.width
+                && menu?.querySelector('button')?.textContent === 'Add Column Left' && !menu.textContent.includes('Row');
+            """) as? Bool == true, "the left edge aligns a vertical guide and offers column actions")
+        check(try await hasDestructiveTableAction(on: page), "the column menu ends with a red Delete Table action")
+        try await chooseTableCellAction("Delete Column", on: page)
+        try await until("the cell menu deletes the column it was opened from") {
+            try await js(page, """
+                const row = document.querySelector('.ProseMirror table').rows[0];
+                return row.cells.length === 1 && row.cells[0].textContent === 'Item';
+                """) as? Bool == true
+        }
+
+        try await openTableCellMenu(on: page, row: 0, column: 0, edge: "right")
+        check(try await js(page, """
+            return document.querySelector('.table-cell-menu:not([hidden]) button')?.textContent === 'Add Column Right';
+            """) as? Bool == true, "the right edge prioritizes column insertion to the right")
+        check(try await js(page, """
+            return [...document.querySelectorAll('.table-cell-menu button:disabled')].some(b => b.textContent === 'Delete Column');
+            """) as? Bool == true, "the cell menu protects the last column")
+        try await chooseTableCellAction("Add Column Right", on: page)
+        try await until("the cell menu can add a column beside the last one") {
+            try await js(page, "return document.querySelector('.ProseMirror table').rows[0].cells.length") as? Int == 2
+        }
+
+        let snapshot = """
+            const table = document.querySelector('.ProseMirror table');
+            return JSON.stringify([...table.rows].map(row => [...row.cells].map(cell => cell.textContent)));
+            """
+        let original = try await js(page, snapshot) as? String ?? ""
+        try await openTableCellMenu(on: page, row: 1, column: 1, edge: "right")
+        try await chooseTableCellAction("Delete Table", on: page)
+        try await until("Delete Table removes the table and keeps the surrounding text") {
+            try await js(page, """
+                return !document.querySelector('.ProseMirror table') && document.querySelector('.ProseMirror p')?.textContent === 'Intro';
+                """) as? Bool == true
+        }
+        (document.windowControllers.first as! EditorWindowController).undoEdit(nil)
+        try await until("one Undo restores the exact table before deletion") {
+            try await js(page, snapshot) as? String == original
+        }
+    }
+
+    private func hasDestructiveTableAction(on page: WKWebView) async throws -> Bool {
+        try await js(page, """
+            const action = document.querySelector('.table-cell-menu:not([hidden])')?.lastElementChild;
+            if (action?.textContent !== 'Delete Table' || action.disabled || action.previousElementSibling?.tagName !== 'HR') return false;
+            const red = document.createElement('span');
+            red.style.color = 'var(--danger)';
+            document.body.append(red);
+            const matches = getComputedStyle(action).color === getComputedStyle(red).color;
+            red.remove();
+            return matches;
+            """) as? Bool == true
+    }
+
+    private func openTableCellMenu(on page: WKWebView, row: Int, column: Int, edge: String) async throws {
+        _ = try await page.callAsyncJavaScript("""
+            const cell = document.querySelector('.ProseMirror table').rows[row].cells[column];
+            const rect = cell.getBoundingClientRect();
+            const clientX = edge === 'left' ? rect.left + 1 : edge === 'right' ? rect.right - 1 : rect.left + rect.width / 2;
+            const clientY = edge === 'top' ? rect.top + 1 : edge === 'bottom' ? rect.bottom - 1 : rect.top + rect.height / 2;
+            cell.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', clientX, clientY}));
+            document.querySelector('.table-cell-trigger:not([hidden])')?.click();
+            return true;
+            """, arguments: ["row": row, "column": column, "edge": edge], contentWorld: .page)
+    }
+
+    private func chooseTableCellAction(_ action: String, on page: WKWebView) async throws {
+        let selected = try await page.callAsyncJavaScript("""
+            const item = [...document.querySelectorAll('.table-cell-menu:not([hidden]) button:enabled')]
+                .find(button => button.textContent === action);
+            item?.click();
+            return !!item;
+            """, arguments: ["action": action], contentWorld: .page) as? Bool
+        if selected != true {
+            throw CocoaError(.userCancelled, userInfo: [NSLocalizedDescriptionKey: "table cell menu action unavailable: \(action)"])
+        }
     }
 
     /// Autosave, and another program editing the file while it is open.

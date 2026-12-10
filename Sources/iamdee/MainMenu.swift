@@ -81,29 +81,75 @@ enum MainMenu {
 
     private static func format() -> NSMenu {
         let menu = NSMenu(title: "Format")
-        menu.addItem(command("Bold", "bold", "b"))
-        menu.addItem(command("Italic", "italic", "i"))
-        menu.addItem(command("Strikethrough", "strike", "x", [.command, .shift]))
-        menu.addItem(command("Inline Code", "code", "e"))
-        menu.addItem(item("Link…", #selector(EditorWindowController.editLink(_:)), "k"))
-        menu.addItem(.separator())
-        menu.addItem(command("Body Text", "paragraph", "0", [.command, .option]))
-        for level in 1...6 {
-            let heading = command("Heading \(level)", "heading", "\(level)", [.command, .option])
-            heading.tag = level
-            menu.addItem(heading)
+        let sections = [inlineFormattingItems().map(\.item), textStyleItems(), listItems(), blockItems()]
+        for (index, items) in sections.enumerated() {
+            if index > 0 { menu.addItem(.separator()) }
+            items.forEach(menu.addItem)
         }
         menu.addItem(.separator())
-        menu.addItem(command("Bulleted List", "bulletList", "8", [.command, .shift]))
-        menu.addItem(command("Numbered List", "orderedList", "7", [.command, .shift]))
-        menu.addItem(command("Indent", "indent", "]"))
-        menu.addItem(command("Outdent", "outdent", "["))
-        menu.addItem(.separator())
-        menu.addItem(command("Quote", "blockquote", "b", [.command, .shift]))
-        menu.addItem(command("Code Block", "codeBlock", "c", [.command, .option]))
-        menu.addItem(command("Table", "table", ""))
-        menu.addItem(command("Horizontal Rule", "rule", ""))
+        let table = NSMenu(title: "Table")
+        tableItems().forEach(table.addItem)
+        let tableItem = NSMenuItem(title: "Table", action: nil, keyEquivalent: "")
+        tableItem.submenu = table
+        menu.addItem(tableItem)
         return menu
+    }
+
+    static func inlineFormattingItems() -> [(item: NSMenuItem, symbol: String)] {
+        [
+            (command("Bold", "bold", "b"), "bold"),
+            (command("Italic", "italic", "i"), "italic"),
+            (command("Strikethrough", "strike", "x", [.command, .shift]), "strikethrough"),
+            (command("Inline Code", "code", "e"), "chevron.left.forwardslash.chevron.right"),
+            (item("Link…", #selector(EditorWindowController.editLink(_:)), "k"), "link"),
+        ]
+    }
+
+    static func textStyleItems() -> [NSMenuItem] {
+        let body = command("Body Text", "paragraph", "0", [.command, .option])
+        let headings = (1...6).map { level in
+            let heading = command("Heading \(level)", "heading", "\(level)", [.command, .option])
+            heading.tag = level
+            return heading
+        }
+        return [body] + headings
+    }
+
+    static func listItems() -> [NSMenuItem] {
+        [
+            command("Bulleted List", "bulletList", "8", [.command, .shift]),
+            command("Numbered List", "orderedList", "7", [.command, .shift]),
+            command("Indent", "indent", "]"),
+            command("Outdent", "outdent", "["),
+        ]
+    }
+
+    static func blockItems() -> [NSMenuItem] {
+        [
+            command("Quote", "blockquote", "b", [.command, .shift]),
+            command("Code Block", "codeBlock", "c", [.command, .option]),
+            command("Horizontal Rule", "rule", ""),
+        ]
+    }
+
+    static func tableItems() -> [NSMenuItem] {
+        [
+            command("Insert Table", "table", ""),
+            .separator(),
+            tableCommand("Add Row Above", "addRowAbove"),
+            tableCommand("Add Row Below", "addRowBelow"),
+            tableCommand("Delete Row", "deleteRow"),
+            .separator(),
+            tableCommand("Add Column Left", "addColumnLeft"),
+            tableCommand("Add Column Right", "addColumnRight"),
+            tableCommand("Delete Column", "deleteColumn"),
+        ]
+    }
+
+    private static func tableCommand(_ title: String, _ name: String) -> NSMenuItem {
+        let item = item(title, #selector(EditorWindowController.editTable(_:)), "")
+        item.representedObject = name
+        return item
     }
 
     private static func view() -> NSMenu {

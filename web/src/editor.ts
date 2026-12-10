@@ -40,6 +40,10 @@ import {
   gfm,
   toggleStrikethroughCommand,
   insertTableCommand,
+  addRowBeforeCommand,
+  addRowAfterCommand,
+  addColBeforeCommand,
+  addColAfterCommand,
   tableCellSchema,
   tableHeaderSchema,
 } from "@milkdown/kit/preset/gfm";
@@ -49,11 +53,12 @@ import { indent } from "@milkdown/kit/plugin/indent";
 import { trailing } from "@milkdown/kit/plugin/trailing";
 import { $prose } from "@milkdown/kit/utils";
 import { keymap } from "@milkdown/kit/prose/keymap";
-import { Plugin, TextSelection, type Command } from "@milkdown/kit/prose/state";
+import { Plugin, TextSelection, type Command, type EditorState } from "@milkdown/kit/prose/state";
+import { deleteColumn, deleteRow, deleteTable as removeTable, isInTable, selectedRect } from "@milkdown/kit/prose/tables";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import * as Y from "yjs";
-import { ySyncPlugin, ySyncPluginKey, yUndoPlugin, undoCommand, redoCommand } from "y-prosemirror";
+import { ySyncPlugin, ySyncPluginKey, yUndoPlugin, yUndoPluginKey, undoCommand, redoCommand } from "y-prosemirror";
 import { commonmarkWithAnchors } from "./anchors";
 import { diagrams } from "./diagrams";
 import { formulas } from "./math";
@@ -67,6 +72,8 @@ import { insertImages, insertImagesInSource, type Image } from "./images";
 import { BlockSerializer } from "./serialize";
 import { changes } from "./changes";
 import { caret } from "./caret";
+import { slashMenu, type SlashAction } from "./slash-menu";
+import { tableCellMenu, type TableMenuAction } from "./table-cell-menu";
 import { AgentHighlights, Agents, type Author } from "./highlights";
 import { DISK_CLIENT, FRAGMENT, editTowards, mergeText, stateOf, syncFragment, type State } from "./sync";
 
@@ -79,6 +86,7 @@ export type Host = {
   openLink(href: string): void;
   /** Called when the user renames an agent, so other windows can follow. */
   renameAgent?(id: string, name: string): void;
+  tableCommandsChanged?(commands: readonly TableCommand[]): void;
 };
 
 const stringifyOptions = {
@@ -94,6 +102,40 @@ const stringifyOptions = {
   incrementListMarker: true,
 } as const;
 
+const tableInsertions = {
+  addRowAbove: addRowBeforeCommand,
+  addRowBelow: addRowAfterCommand,
+  addColumnLeft: addColBeforeCommand,
+  addColumnRight: addColAfterCommand,
+} as const;
+const tableDeletions = {
+  deleteRow,
+  deleteColumn,
+  deleteTable(state: EditorState, dispatch: EditorView["dispatch"]): boolean {
+    const undoManager = yUndoPluginKey.getState(state)?.undoManager;
+    // Make removing the whole table its own undo step.
+    undoManager?.stopCapturing();
+    const deleted = removeTable(state, dispatch);
+    undoManager?.stopCapturing();
+    return deleted;
+  },
+} as const;
+type TableCommand = keyof typeof tableInsertions | keyof typeof tableDeletions;
+
+function isTableDeletion(name: string): name is keyof typeof tableDeletions {
+  return Object.hasOwn(tableDeletions, name);
+}
+
+function availableTableCommands(state: EditorState): TableCommand[] {
+  if (!isInTable(state)) return [];
+  const { top, left, right, map } = selectedRect(state);
+  const available: TableCommand[] = ["addRowBelow", "addColumnLeft", "addColumnRight", "deleteTable"];
+  // Markdown requires a header row and at least one column.
+  if (top > 0) available.push("addRowAbove", "deleteRow");
+  if (right - left < map.width) available.push("deleteColumn");
+  return available;
+}
+
 const commands = {
   bold: toggleStrongCommand,
   italic: toggleEmphasisCommand,
@@ -108,11 +150,32 @@ const commands = {
   paragraph: turnIntoTextCommand,
   indent: sinkListItemCommand,
   outdent: liftListItemCommand,
+  ...tableInsertions,
 } as const;
 
 const history: Record<"undo" | "redo", Command> = { undo: undoCommand, redo: redoCommand };
 
-export type CommandName = keyof typeof commands | keyof typeof history | "heading" | "link";
+export type CommandName = keyof typeof commands | keyof typeof history | TableCommand | "heading" | "link";
+const insertActions: readonly { label: string; keywords?: string; name: CommandName; arg?: number }[] = [
+  { label: "Heading 1", keywords: "h1", name: "heading", arg: 1 },
+  { label: "Heading 2", keywords: "h2", name: "heading", arg: 2 },
+  { label: "Heading 3", keywords: "h3", name: "heading", arg: 3 },
+  { label: "Bulleted List", keywords: "bullet unordered", name: "bulletList" },
+  { label: "Numbered List", keywords: "number ordered", name: "orderedList" },
+  { label: "Quote", keywords: "blockquote", name: "blockquote" },
+  { label: "Code Block", keywords: "code fence", name: "codeBlock" },
+  { label: "Table", name: "table" },
+  { label: "Divider", keywords: "rule separator", name: "rule" },
+];
+const tableActions: readonly { label: string; name: TableCommand; group: TableMenuAction["group"] }[] = [
+  { label: "Add Row Above", name: "addRowAbove", group: "row" },
+  { label: "Add Row Below", name: "addRowBelow", group: "row" },
+  { label: "Delete Row", name: "deleteRow", group: "row" },
+  { label: "Add Column Left", name: "addColumnLeft", group: "column" },
+  { label: "Add Column Right", name: "addColumnRight", group: "column" },
+  { label: "Delete Column", name: "deleteColumn", group: "column" },
+  { label: "Delete Table", name: "deleteTable", group: "table" },
+];
 
 /** The Yjs transaction origin for changes read from the file. */
 const DISK = "disk";
@@ -137,6 +200,7 @@ export class MarkdownEditor {
   /** What the last `getMarkdown` handed out, which becomes the baseline once saved. */
   private pendingSave: { baseline: Baseline; sourceMode: boolean } | null = null;
   private sourceMode = false;
+  private tableCommands: readonly TableCommand[] = [];
   /** Who has changed the file from outside, and the highlights on their changes. */
   private readonly agents: Agents;
   private highlights: AgentHighlights | null = null;
@@ -175,6 +239,8 @@ export class MarkdownEditor {
 
     root.append(this.frontmatter.element, this.richEl, this.sourceEl, this.agents.legend.element);
     this.richEl.addEventListener("click", (event) => this.onClick(event));
+    this.richEl.addEventListener("focusin", () => this.withView((view) => this.reportTableCommands(view.state)));
+    this.frontmatter.element.addEventListener("focusin", () => this.reportTableCommands());
   }
 
   /**
@@ -340,6 +406,11 @@ export class MarkdownEditor {
       const cmds = ctx.get(commandsCtx);
       if (name === "heading") return cmds.call(wrapInHeadingCommand.key, Number(arg) || 1);
       if (name === "link") return this.toggleLink(ctx, typeof arg === "string" ? arg : "");
+      if (Object.hasOwn(tableInsertions, name) || isTableDeletion(name)) {
+        const view = ctx.get(editorViewCtx);
+        if (this.frontmatter.hasFocus() || !availableTableCommands(view.state).includes(name as TableCommand)) return false;
+        if (isTableDeletion(name)) return tableDeletions[name](view.state, view.dispatch);
+      }
       const command = commands[name];
       if (!command) return false;
       return cmds.call(command.key as never);
@@ -450,7 +521,9 @@ export class MarkdownEditor {
         new Plugin({
           view: () => ({
             update(view, prev) {
-              if (view.state.doc !== prev.doc) self.report();
+              const docChanged = view.state.doc !== prev.doc;
+              if (docChanged) self.report();
+              if (docChanged || !view.state.selection.eq(prev.selection)) self.reportTableCommands(view.state);
             },
           }),
         }),
@@ -475,6 +548,8 @@ export class MarkdownEditor {
           attributes: { class: "markdown-body", spellcheck: "true" },
         }));
       })
+      .use(slashMenu((state) => this.slashActions(state)))
+      .use(tableCellMenu((state) => this.tableMenuActions(state)))
       .use(withoutInlineLinks(commonmarkWithAnchors))
       .use(gfm)
       .use(links)
@@ -534,6 +609,7 @@ export class MarkdownEditor {
       this.baseline.state = base;
       this.ydoc = ydoc;
       this.highlights = highlights;
+      this.reportTableCommands(view.state);
     });
   }
 
@@ -541,6 +617,7 @@ export class MarkdownEditor {
     if (!this.editor) return;
     void this.editor.destroy();
     this.editor = null;
+    this.reportTableCommands();
     this.serializer = null;
     this.ydoc?.destroy();
     this.ydoc = null;
@@ -586,6 +663,30 @@ export class MarkdownEditor {
 
   private report(): void {
     this.host.changed(this.isDirty());
+  }
+
+  private reportTableCommands(state?: EditorState): void {
+    if (!this.host.tableCommandsChanged) return;
+    const available = state && !this.frontmatter.hasFocus() ? availableTableCommands(state) : [];
+    if (available.length === this.tableCommands.length && available.every((name, i) => name === this.tableCommands[i])) return;
+    this.tableCommands = available;
+    this.host.tableCommandsChanged(available);
+  }
+
+  private slashActions(state: EditorState): SlashAction[] {
+    if (isInTable(state)) {
+      const available = availableTableCommands(state);
+      return tableActions.filter(({ name }) => Object.hasOwn(tableInsertions, name) && available.includes(name))
+        .map(({ label, name }) => ({ label, run: () => this.run(name) }));
+    }
+    return insertActions.map(({ label, keywords, name, arg }) => ({ label, keywords, run: () => this.run(name, arg) }));
+  }
+
+  private tableMenuActions(state: EditorState): TableMenuAction[] {
+    const available = availableTableCommands(state);
+    return tableActions.map(({ label, group, name }) => ({
+      name, label, group, enabled: available.includes(name), run: () => this.run(name),
+    }));
   }
 }
 

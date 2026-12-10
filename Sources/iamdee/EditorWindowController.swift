@@ -9,7 +9,11 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     let bridge = EditorBridge()
     private let findBar = FindBar()
     private let saveStatus = SaveStatusView()
-    private var sourceMode = false
+    private(set) lazy var formattingBar = FormattingBar(editor: self)
+    private var tableCommands: Set<String> = []
+    private var sourceMode = false {
+        didSet { formattingBar.enableFormatting(!sourceMode) }
+    }
 
     init() {
         let window = NSWindow(
@@ -22,15 +26,17 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
         window.backgroundColor = .textBackgroundColor
         window.tabbingMode = .preferred
 
-        let stack = NSStackView(views: [findBar, bridge.webView])
+        super.init(window: window)
+
+        let stack = NSStackView(views: [formattingBar, findBar, bridge.webView])
         stack.orientation = .vertical
         stack.spacing = 0
         stack.alignment = .width
         findBar.isHidden = true
         window.contentView = stack
 
-        super.init(window: window)
         shouldCascadeWindows = true
+        window.titlebarSeparatorStyle = .none
         let accessory = NSTitlebarAccessoryViewController()
         accessory.view = saveStatus
         accessory.layoutAttribute = .trailing
@@ -45,9 +51,12 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
         bridge.onChange = { [weak self] dirty in
             (self?.document as? Document)?.contentChanged(dirty: dirty)
         }
+        bridge.onTableCommandsChanged = { [weak self] commands in self?.tableCommands = Set(commands) }
         bridge.onOpenLink = { [weak self] url in LinkOpener.open(url, from: self?.window) }
         bridge.onRenameAgent = { id, name in AgentEdits.shared.rename(id: id, to: name) }
         bridge.onCrash = { [weak self] in
+            self?.sourceMode = false
+            self?.tableCommands = []
             (self?.document as? Document)?.editorCrashed()
         }
     }
@@ -110,6 +119,11 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     @objc func formatSelection(_ sender: NSMenuItem) {
         guard let command = sender.representedObject as? String else { return }
         bridge.run(command, command == "heading" ? sender.tag : nil)
+    }
+
+    @objc func editTable(_ sender: NSMenuItem) {
+        guard validateMenuItem(sender), let command = sender.representedObject as? String else { return }
+        bridge.run(command)
     }
 
     @objc func editLink(_ sender: Any?) {
@@ -223,6 +237,9 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
             return true
         case #selector(formatSelection(_:)), #selector(editLink(_:)):
             return !sourceMode
+        case #selector(editTable(_:)):
+            guard !sourceMode, let command = item.representedObject as? String else { return false }
+            return tableCommands.contains(command)
         case #selector(loadRemoteImages(_:)):
             return !bridge.remoteImagesAllowed
         default:

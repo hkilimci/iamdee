@@ -13,6 +13,7 @@ final class EditorBridge: NSObject {
     /// once it matches the last load or save again, for example after
     /// undoing every edit.
     var onChange: ((Bool) -> Void)?
+    var onTableCommandsChanged: (([String]) -> Void)?
     /// Called with every link the page asks to open or WebKit tries to
     /// follow, with `iamdee://file/` URLs turned back into file URLs.
     var onOpenLink: ((URL) -> Void)?
@@ -37,8 +38,12 @@ final class EditorBridge: NSObject {
         Bundle.main.resourceURL!.appending(path: "web")
     }
 
+    private static let headlessDataStore = WKWebsiteDataStore.nonPersistent()
+
     override init() {
         let config = WKWebViewConfiguration()
+        // The command-line checks share a temporary store for their editor windows.
+        if NSApp.activationPolicy() == .prohibited { config.websiteDataStore = Self.headlessDataStore }
         config.setURLSchemeHandler(AssetSchemeHandler(webRoot: Self.webRoot), forURLScheme: AssetSchemeHandler.scheme)
         webView = EditorWebView(frame: .zero, configuration: config)
         super.init()
@@ -230,6 +235,8 @@ final class EditorBridge: NSObject {
             actions.forEach { $0() }
         case "changed":
             onChange?(body["dirty"] as? Bool ?? false)
+        case "tableCommandsChanged":
+            if let commands = body["commands"] as? [String] { onTableCommandsChanged?(commands) }
         case "renameAgent":
             if let id = body["id"] as? String, let name = body["name"] as? String { onRenameAgent?(id, name) }
         case "openLink":

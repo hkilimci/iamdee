@@ -10,9 +10,11 @@ async function make(text: string) {
   document.body.append(root);
   const events: boolean[] = [];
   const links: string[] = [];
+  let tableCommands: readonly string[] = [];
   const ed = new MarkdownEditor(root, {
     changed: (d: boolean) => events.push(d),
     openLink: (h) => links.push(h),
+    tableCommandsChanged: (commands) => { tableCommands = commands; },
   });
   await ed.load(text);
   const view = () => (ed as any).editor.action((ctx: any) => ctx.get(editorViewCtx));
@@ -25,7 +27,12 @@ async function make(text: string) {
     const v = view();
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, from, to)));
   };
-  return { ed, root, events, links, view, type, select };
+  const selectCell = (row: number, column: number) => {
+    const paragraph = root.querySelectorAll("tr")[row]!.children[column]!.firstElementChild!;
+    const pos = view().posAtDOM(paragraph, 0);
+    select(pos, pos);
+  };
+  return { ed, root, events, links, view, type, select, selectCell, tableCommands: () => tableCommands };
 }
 
 // Forces serialization, bypassing the "unchanged returns original" path.
@@ -194,6 +201,51 @@ describe("source mode", () => {
 });
 
 describe("commands", () => {
+  test("adds rows and columns on either side of a cell and deletes the selected row and column", async () => {
+    const { ed, root, selectCell } = await make("| Item | Qty |\n| :--- | ---: |\n| Pen | 2 |\n| Book | 3 |\n");
+    const cells = () => [...root.querySelectorAll("tr")].map((row) => [...row.cells].map((cell) => cell.textContent));
+
+    selectCell(1, 0);
+    expect(ed.run("addRowAbove")).toBe(true);
+    selectCell(2, 0);
+    expect(ed.run("addRowBelow")).toBe(true);
+    expect(cells().map((row) => row[0])).toEqual(["Item", "", "Pen", "", "Book"]);
+
+    selectCell(0, 1);
+    expect(ed.run("addColumnLeft")).toBe(true);
+    selectCell(0, 2);
+    expect(ed.run("addColumnRight")).toBe(true);
+    expect(cells()[0]).toEqual(["Item", "", "Qty", ""]);
+    expect(cells()[4]).toEqual(["Book", "", "3", ""]);
+
+    selectCell(2, 0);
+    expect(ed.run("deleteRow")).toBe(true);
+    selectCell(3, 2);
+    expect(ed.run("deleteColumn")).toBe(true);
+    const edited = await ed.getMarkdown();
+    expect(edited).toContain(":---");
+    await ed.load(edited);
+    expect(cells()).toEqual([["Item", "", ""], ["", "", ""], ["", "", ""], ["Book", "", ""]]);
+  });
+
+  test("preserves the header and last column and clears table tools outside the table", async () => {
+    const { ed, select, selectCell, tableCommands } = await make("Intro\n\n| H |\n| - |\n| A |\n");
+    expect(tableCommands()).toEqual([]);
+    expect(ed.run("addRowBelow")).toBe(false);
+    selectCell(0, 0);
+    expect(ed.run("addRowAbove")).toBe(false);
+    expect(ed.run("deleteRow")).toBe(false);
+    expect(ed.run("deleteColumn")).toBe(false);
+
+    selectCell(1, 0);
+    expect(tableCommands()).toContain("deleteRow");
+    expect(tableCommands()).not.toContain("deleteColumn");
+    expect(ed.run("deleteRow")).toBe(true);
+    expect(await ed.getMarkdown()).toContain("| H |");
+    select(1, 1);
+    expect(tableCommands()).toEqual([]);
+  });
+
   test("bold toggles the selection", async () => {
     const { ed, select } = await make("make me bold\n");
     select(9, 13);

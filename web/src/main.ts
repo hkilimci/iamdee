@@ -17,6 +17,7 @@ import type { Author } from "./highlights";
 type Message =
   | { type: "ready" }
   | { type: "changed"; dirty: boolean }
+  | { type: "tableCommandsChanged"; commands: readonly string[] }
   | { type: "openLink"; href: string }
   | { type: "renameAgent"; id: string; name: string };
 
@@ -32,6 +33,7 @@ const post = (message: Message) => window.webkit?.messageHandlers?.iamdee?.postM
 const root = document.getElementById("editor")!;
 const editor = new MarkdownEditor(root, {
   changed: (dirty) => post({ type: "changed", dirty }),
+  tableCommandsChanged: (commands) => post({ type: "tableCommandsChanged", commands }),
   renameAgent: (id, name) => post({ type: "renameAgent", id, name }),
   openLink(href) {
     if (href.startsWith("#")) {

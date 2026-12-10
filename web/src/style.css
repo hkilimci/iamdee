@@ -57,6 +57,83 @@ body {
   min-height: 100vh;
 }
 
+.editor-popover {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  width: min(232px, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--surface) 91%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 20%);
+  color: var(--text);
+  font: 13px/1.4 var(--font-body);
+  overscroll-behavior: contain;
+}
+
+.slash-menu [role="option"], .slash-empty, .table-cell-menu button {
+  padding: 7px 9px;
+  border-radius: 7px;
+}
+
+.slash-menu [role="option"] { cursor: pointer; }
+.slash-menu [role="option"][aria-selected="true"], .slash-menu [role="option"]:hover { background: var(--selection); }
+.slash-empty { color: var(--muted); }
+
+.table-edge-guide {
+  position: fixed;
+  z-index: 18;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 65%, transparent);
+}
+
+.table-cell-trigger {
+  position: fixed;
+  z-index: 19;
+  box-sizing: border-box;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 16px/18px var(--font-body);
+  cursor: pointer;
+}
+
+.table-cell-trigger[data-edge="top"], .table-cell-trigger[data-edge="bottom"] { width: 28px; }
+.table-cell-trigger[data-edge="left"], .table-cell-trigger[data-edge="right"] { width: 22px; height: 28px; }
+.table-cell-trigger:hover, .table-cell-trigger[aria-expanded="true"] { color: var(--text); }
+
+.table-cell-menu button {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.table-cell-menu button:disabled { color: var(--faint); cursor: default; }
+.table-cell-menu button:enabled:hover, .table-cell-menu button:focus-visible { background: var(--selection); }
+.table-cell-menu button.destructive:enabled { color: var(--danger); }
+.table-cell-menu button.destructive:enabled:hover, .table-cell-menu button.destructive:focus-visible {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.table-cell-menu button:focus-visible, .table-cell-trigger:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.table-cell-menu hr { margin: 4px; border: 0; border-top: 1px solid var(--border); }
+
+@media (prefers-reduced-transparency: reduce) {
+  .editor-popover { background: var(--surface); }
+}
+
 ::selection {
   background: var(--selection);
 }
