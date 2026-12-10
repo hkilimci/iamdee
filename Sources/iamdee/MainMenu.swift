@@ -82,7 +82,7 @@ enum MainMenu {
 
     private static func format() -> NSMenu {
         let menu = NSMenu(title: "Format")
-        let sections = [inlineFormattingItems().map(\.item), textStyleItems(), listItems(), blockItems()]
+        let sections = [inlineFormattingItems().map(\.item), textStyleItems(), listItems(), blockFormattingItems().map(\.item)]
         for (index, items) in sections.enumerated() {
             if index > 0 { menu.addItem(.separator()) }
             items.forEach(menu.addItem)
@@ -125,11 +125,11 @@ enum MainMenu {
         ]
     }
 
-    static func blockItems() -> [NSMenuItem] {
+    static func blockFormattingItems() -> [(item: NSMenuItem, symbol: String)] {
         [
-            command("Quote", "blockquote", "b", [.command, .shift]),
-            command("Code Block", "codeBlock", "c", [.command, .option]),
-            command("Horizontal Rule", "rule", ""),
+            (command("Quote", "blockquote", "b", [.command, .shift]), "quote.opening"),
+            (command("Code Block", "codeBlock", "c", [.command, .option]), "terminal"),
+            (command("Horizontal Rule", "rule", ""), "minus"),
         ]
     }
 

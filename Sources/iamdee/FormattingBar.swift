@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 final class FormattingBar: NSView {
     private weak var editor: EditorWindowController?
-    private let inlineCommands = MainMenu.inlineFormattingItems()
+    private let commands: [(item: NSMenuItem, symbol: String)]
     private let findButton: NSButton
     let outlineButton: NSButton
     private var outlineSurface: NSView?
@@ -13,6 +13,8 @@ final class FormattingBar: NSView {
 
     init(editor: EditorWindowController) {
         self.editor = editor
+        let inlineCommands = MainMenu.inlineFormattingItems()
+        commands = inlineCommands + MainMenu.blockFormattingItems()
         findButton = NSButton(image: Self.symbol("magnifyingglass", label: "Find"), target: editor,
                               action: #selector(EditorWindowController.showFindBar(_:)))
         outlineButton = NSButton(image: Self.symbol("sidebar.left", label: "Contents"), target: editor,
@@ -25,23 +27,13 @@ final class FormattingBar: NSView {
         outlineButton.setButtonType(.pushOnPushOff)
         outlineButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
         let style = popup("Text Style", title: "Style", items: MainMenu.textStyleItems())
-        let inline = inlineCommands.enumerated().map { index, command in
-            let button = NSButton(image: Self.symbol(command.symbol, label: command.item.title),
-                                  target: self, action: #selector(applyInlineFormat(_:)))
-            button.tag = index
-            prepare(button, label: command.item.title)
-            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
-            let preferred = button.widthAnchor.constraint(equalToConstant: 29)
-            preferred.priority = .defaultHigh
-            preferred.isActive = true
-            return button
-        }
+        let inline = formattingButtons(0..<inlineCommands.count, preferredWidth: 29)
+        let blocks = formattingButtons(inlineCommands.count..<commands.count, preferredWidth: 27)
         let lists = popup("Lists", icon: "list.bullet", items: MainMenu.listItems())
         let table = popup("Table", icon: "tablecells", items: MainMenu.tableItems())
-        let insert = popup("Insert", title: "Insert", icon: "plus", items: MainMenu.blockItems())
 
         let textControls = [findButton, style] + inline
-        let blockControls: [NSButton] = [lists, table, insert]
+        let blockControls: [NSButton] = [lists, table] + blocks
         controls = textControls + blockControls
         surfaces = [surface(textControls), surface(blockControls)]
         let groups = NSStackView(views: surfaces)
@@ -92,6 +84,21 @@ final class FormattingBar: NSView {
         let label = visible ? "Hide Contents" : "Show Contents"
         outlineButton.toolTip = label
         outlineButton.setAccessibilityLabel(label)
+    }
+
+    private func formattingButtons(_ indices: Range<Int>, preferredWidth: CGFloat) -> [NSButton] {
+        indices.map { index in
+            let command = commands[index]
+            let button = NSButton(image: Self.symbol(command.symbol, label: command.item.title),
+                                  target: self, action: #selector(applyFormat(_:)))
+            button.tag = index
+            prepare(button, label: command.item.title)
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
+            let preferred = button.widthAnchor.constraint(equalToConstant: preferredWidth)
+            preferred.priority = .defaultHigh
+            preferred.isActive = true
+            return button
+        }
     }
 
     private func popup(_ label: String, title: String = "", icon: String? = nil, items: [NSMenuItem]) -> NSPopUpButton {
@@ -155,8 +162,8 @@ final class FormattingBar: NSView {
         return background
     }
 
-    @objc private func applyInlineFormat(_ button: NSButton) {
-        let command = inlineCommands[button.tag].item
+    @objc private func applyFormat(_ button: NSButton) {
+        let command = commands[button.tag].item
         guard let editor, let action = command.action else { return }
         NSApp.sendAction(action, to: editor, from: command)
     }

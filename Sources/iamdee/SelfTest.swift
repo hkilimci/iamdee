@@ -217,6 +217,19 @@ struct SelfTest {
                 """) as? Int == size[0] + 2
         }
 
+        check(!items.contains { $0.toolTip == "Insert" }, "the toolbar has no Insert dropdown")
+        for (label, selector) in [("Quote", "blockquote"), ("Code Block", "pre > code"), ("Horizontal Rule", "hr")] {
+            guard let button = items.first(where: { $0.toolTip == label }), let action = button.action,
+                  !(button is NSPopUpButton), button.image?.isValid == true else {
+                check(false, "the toolbar shows a standalone \(label) button")
+                continue
+            }
+            try await editor.bridge.loadAndWait("Toolbar text.\n", directory: nil)
+            check(NSApp.sendAction(action, to: button.target, from: button), "the \(label) button dispatches its own action")
+            try await until("the \(label) button applies its block command") {
+                try await js(page, "return !!document.querySelector('.ProseMirror \(selector)')") as? Bool == true
+            }
+        }
     }
 
     private mutating func slashFormatting(in folder: URL) async throws {
