@@ -3,13 +3,15 @@ import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { math, mathHtml } from "micromark-extension-math";
 import { splitFrontmatter } from "./frontmatter";
 import { mathRenderOptions } from "./math-render";
+import { highlightCodeHTML } from "./code-tokens";
+import codeStyles from "../code-highlight.css" with { type: "text" };
 
 export function renderMarkdownBody(markdown: string): string {
   const { body } = splitFrontmatter(markdown);
-  return micromark(body, {
+  return highlightCodeHTML(micromark(body, {
     extensions: [gfm(), math()],
     htmlExtensions: [gfmHtml(), mathHtml(mathRenderOptions)],
-  });
+  }));
 }
 
 export function previewDocument(content: string): string {
@@ -38,6 +40,7 @@ img, svg { max-width: 100%; height: auto; }
 figure { margin: 1em 0; color-scheme: light; background: #fff; }
 hr { border: 0; border-top: 1px solid GrayText; }
 @media print { :root { color-scheme: light; } main { padding: 0; } h1, h2, h3 { break-after: avoid; } }
+${codeStyles}
 </style>
 </head>
 <body><main>${content}</main></body>

@@ -6,6 +6,7 @@ import "@milkdown/kit/prose/view/style/prosemirror.css";
 import "@milkdown/kit/prose/tables/style/tables.css";
 import "@milkdown/kit/prose/gapcursor/style/gapcursor.css";
 import "./style.css";
+import codeStyles from "./code-highlight.css" with { type: "text" };
 import { MarkdownEditor, type CommandName } from "./editor";
 import { rerenderAll, settled } from "./diagrams";
 import { findHeading } from "./anchors";
@@ -29,6 +30,10 @@ declare global {
 }
 
 const post = (message: Message) => window.webkit?.messageHandlers?.iamdee?.postMessage(message);
+
+const syntaxStylesheet = document.createElement("style");
+syntaxStylesheet.textContent = codeStyles;
+document.head.append(syntaxStylesheet);
 
 const root = document.getElementById("editor")!;
 const editor = new MarkdownEditor(root, {

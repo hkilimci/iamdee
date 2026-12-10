@@ -615,6 +615,10 @@ struct SelfTest {
 
         ![A local image](local.png)
 
+        ```swift
+        let shade = 42
+        ```
+
         ```mermaid
         flowchart LR
           A --> B
@@ -626,12 +630,18 @@ struct SelfTest {
         let (document, page) = try await openRendered(markdown)
         defer { document.close() }
 
+        check(try await js(page, """
+            const token = document.querySelector('.ProseMirror pre[data-language="swift"] .hljs-keyword');
+            return token?.textContent === 'let' && getComputedStyle(token).color !== getComputedStyle(token.parentElement).color;
+            """) as? Bool == true, "WebKit colors a Swift keyword in the editable code block")
         try await type("Unsaved ", intoFirst: "h1", page)
         let editor = document.windowControllers.first as! EditorWindowController
         let html = try await editor.bridge.exportHTML()
         check(html.contains("Unsaved Export test") && html.contains("<math") && html.contains("<svg"),
               "HTML export renders current edits, LaTeX and Mermaid")
         check(html.contains("data:image/png;base64,"), "HTML export embeds local image bytes")
+        check(html.contains("<span class=\"hljs-keyword\">let</span>") && html.contains("--syntax-keyword:"),
+              "HTML export includes code token colors")
 
         let destination = scratch.appending(path: "export.pdf")
         try await MarkdownPDF().write(html, to: destination, printInfo: document.printInfo)

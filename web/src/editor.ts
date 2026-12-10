@@ -61,6 +61,7 @@ import * as Y from "yjs";
 import { ySyncPlugin, ySyncPluginKey, yUndoPlugin, yUndoPluginKey, undoCommand, redoCommand } from "y-prosemirror";
 import { commonmarkWithAnchors } from "./anchors";
 import { diagrams } from "./diagrams";
+import { codeHighlighting } from "./code-highlight";
 import { formulas } from "./math";
 import { remoteImages } from "./remote";
 import { configureBlocks } from "./markdown/blocks";
@@ -558,6 +559,7 @@ export class MarkdownEditor {
       .use(indent)
       .use(trailing)
       .use(diagrams)
+      .use(codeHighlighting)
       .use(formulas)
       .use(remoteImages)
       .use(caret)

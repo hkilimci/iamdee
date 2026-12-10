@@ -21,6 +21,29 @@ test("preview formats GFM and math without running document HTML", () => {
   expect(preview).not.toContain("javascript:");
 });
 
+test("preview and export color labeled fences while preserving literal code", async () => {
+  const source = 'const text = "<script>&lt;</script>";\nconst number = 42;';
+  const markdown = [
+    "```javascript", source, "```",
+    "", "```unknown", source, "```",
+    "", "```", source, "```",
+  ].join("\n");
+
+  for (const html of [renderMarkdownPreview(markdown), await exportHTML(markdown, {})]) {
+    const page = document.createElement("template");
+    page.innerHTML = html;
+    const [javascript, unknown, plain] = page.content.querySelectorAll("pre > code");
+    expect(javascript?.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    expect(javascript?.querySelector(".hljs-number")?.textContent).toBe("42");
+    expect(javascript?.textContent).toBe(`${source}\n`);
+    expect(unknown?.textContent).toBe(`${source}\n`);
+    expect(plain?.textContent).toBe(`${source}\n`);
+    expect(unknown?.innerHTML).not.toContain("hljs-");
+    expect(plain?.innerHTML).not.toContain("hljs-");
+    expect(page.content.querySelector("script")).toBeNull();
+  }
+});
+
 test("export includes heading anchors, local image bytes and Mermaid SVG", async () => {
   setRenderer(async (_id, source) => {
     if (source.includes("invalid")) throw new Error("invalid diagram");

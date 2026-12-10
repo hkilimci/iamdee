@@ -1,0 +1,26 @@
+pre > code {
+  --syntax-keyword: #6639ba;
+  --syntax-string: #116329;
+  --syntax-number: #0550ae;
+  --syntax-name: #005d66;
+  --syntax-comment: #59636e;
+  --syntax-markup: #a40e26;
+}
+
+pre > code :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta) { color: var(--syntax-keyword); }
+pre > code :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--syntax-string); }
+pre > code :is(.hljs-number, .hljs-literal, .hljs-built_in) { color: var(--syntax-number); }
+pre > code :is(.hljs-title, .hljs-function, .hljs-type, .hljs-attribute, .hljs-attr) { color: var(--syntax-name); }
+pre > code :is(.hljs-comment, .hljs-quote) { color: var(--syntax-comment); }
+pre > code :is(.hljs-tag, .hljs-name, .hljs-symbol, .hljs-deletion) { color: var(--syntax-markup); }
+
+@media screen and (prefers-color-scheme: dark) {
+  pre > code {
+    --syntax-keyword: #d2a8ff;
+    --syntax-string: #aff5b4;
+    --syntax-number: #79c0ff;
+    --syntax-name: #7ee7df;
+    --syntax-comment: #9aa7b4;
+    --syntax-markup: #ffa198;
+  }
+}

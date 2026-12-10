@@ -201,6 +201,22 @@ describe("source mode", () => {
 });
 
 describe("commands", () => {
+  test("colors code tokens as a fence is edited without changing its Markdown", async () => {
+    const source = 'const answer = "🧪"; // note';
+    const markdown = `\`\`\`JS\n${source}\n\`\`\`\n\n\`\`\`unknown\n${source}\n\`\`\`\n`;
+    const { ed, root, type, view } = await make(markdown);
+    const [javascript, unknown] = root.querySelectorAll("pre > code");
+    expect(javascript?.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    expect(javascript?.querySelector(".hljs-string")?.textContent).toBe('"🧪"');
+    expect(javascript?.querySelector(".hljs-comment")?.textContent).toBe("// note");
+    expect(unknown?.innerHTML).not.toContain("hljs-");
+    expect(await ed.getMarkdown()).toBe(markdown);
+
+    type("\nlet next = 42;", view().state.doc.firstChild.nodeSize - 1);
+    expect(root.querySelector("pre > code .hljs-number")?.textContent).toBe("42");
+    expect(await ed.getMarkdown()).toBe(markdown.replace(source, `${source}\nlet next = 42;`));
+  });
+
   test("adds rows and columns on either side of a cell and deletes the selected row and column", async () => {
     const { ed, root, selectCell } = await make("| Item | Qty |\n| :--- | ---: |\n| Pen | 2 |\n| Book | 3 |\n");
     const cells = () => [...root.querySelectorAll("tr")].map((row) => [...row.cells].map((cell) => cell.textContent));
