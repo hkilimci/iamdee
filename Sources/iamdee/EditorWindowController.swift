@@ -8,12 +8,15 @@ import WebKit
 final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     let bridge = EditorBridge()
     private let findBar = FindBar()
+    private var findTask: Task<Void, Never>?
     private let saveStatus = SaveStatusView()
+    private let lockButton = NSButton(frame: NSRect(x: 0, y: 0, width: 28, height: 22))
     private(set) lazy var formattingBar = FormattingBar(editor: self)
     private var tableCommands: Set<String> = []
     private var sourceMode = false {
-        didSet { formattingBar.enableFormatting(!sourceMode) }
+        didSet { updateEditingControls() }
     }
+    private var readOnly = false
 
     init() {
         let window = NSWindow(
@@ -28,11 +31,18 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
 
         super.init(window: window)
 
-        let stack = NSStackView(views: [formattingBar, findBar, bridge.webView])
+        let stack = NSStackView(views: [formattingBar, bridge.webView])
         stack.orientation = .vertical
         stack.spacing = 0
         stack.alignment = .width
         findBar.isHidden = true
+        findBar.translatesAutoresizingMaskIntoConstraints = false
+        stack.addSubview(findBar, positioned: .above, relativeTo: bridge.webView)
+        NSLayoutConstraint.activate([
+            findBar.centerXAnchor.constraint(equalTo: stack.centerXAnchor),
+            findBar.topAnchor.constraint(equalTo: formattingBar.bottomAnchor, constant: 8),
+            findBar.widthAnchor.constraint(equalToConstant: 360),
+        ])
         window.contentView = stack
 
         shouldCascadeWindows = true
@@ -41,6 +51,16 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
         accessory.view = saveStatus
         accessory.layoutAttribute = .trailing
         window.addTitlebarAccessoryViewController(accessory)
+        lockButton.target = self
+        lockButton.action = #selector(toggleDocumentLock(_:))
+        lockButton.isBordered = false
+        lockButton.imagePosition = .imageOnly
+        lockButton.setButtonType(.pushOnPushOff)
+        let lockAccessory = NSTitlebarAccessoryViewController()
+        lockAccessory.view = lockButton
+        lockAccessory.layoutAttribute = .trailing
+        window.addTitlebarAccessoryViewController(lockAccessory)
+        updateEditingControls()
         window.setFrame(Self.initialFrame(for: window), display: false)
 
         findBar.onFind = { [weak self] query, backwards, incremental in
@@ -121,7 +141,7 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     /// Runs the editor command named by the menu item's `representedObject`;
     /// heading items carry their level in `tag`.
     @objc func formatSelection(_ sender: NSMenuItem) {
-        guard let command = sender.representedObject as? String else { return }
+        guard !readOnly, !sourceMode, let command = sender.representedObject as? String else { return }
         bridge.run(command, command == "heading" ? sender.tag : nil)
     }
 
@@ -131,6 +151,7 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     }
 
     @objc func editLink(_ sender: Any?) {
+        guard !readOnly, !sourceMode else { return }
         Task {
             let current = await bridge.selectedLink()
             guard let window else { return }
@@ -175,6 +196,22 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     @objc func redoEdit(_ sender: Any?) { bridge.history("redo") }
 
     // MARK: View
+
+    @objc func toggleDocumentLock(_ sender: Any?) {
+        readOnly.toggle()
+        bridge.setReadOnly(readOnly)
+        updateEditingControls()
+    }
+
+    private func updateEditingControls() {
+        formattingBar.enableFormatting(!sourceMode && !readOnly)
+        lockButton.state = readOnly ? .on : .off
+        let label = readOnly ? "Unlock Document (Read Only)" : "Lock Document"
+        lockButton.image = NSImage(systemSymbolName: readOnly ? "lock.fill" : "lock.open", accessibilityDescription: label)
+        lockButton.toolTip = label
+        lockButton.setAccessibilityLabel(label)
+        lockButton.contentTintColor = readOnly ? .controlAccentColor : nil
+    }
 
     @objc func toggleSourceMode(_ sender: Any?) {
         Task { sourceMode = await bridge.toggleSource() }
@@ -221,16 +258,20 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
             findBar.setResult(found: true)
             return
         }
-        Task {
+        let previous = findTask
+        findTask = Task { [weak self] in
+            await previous?.value
+            guard let self, findBar.query == query, !incremental || !findBar.isHidden else { return }
             // While typing, search again from the current match's start so
             // the match grows with the query instead of jumping ahead.
             if incremental { await bridge.collapseSelection() }
+            guard findBar.query == query, !incremental || !findBar.isHidden else { return }
             let config = WKFindConfiguration()
             config.backwards = backwards
             config.caseSensitive = false
             config.wraps = true
             let result = try? await bridge.webView.find(query, configuration: config)
-            findBar.setResult(found: result?.matchFound ?? false)
+            if findBar.query == query { findBar.setResult(found: result?.matchFound ?? false) }
         }
     }
 
@@ -238,14 +279,19 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(toggleDocumentLock(_:)):
+            item.title = readOnly ? "Unlock Document" : "Lock Document"
+            return true
         case #selector(toggleSourceMode(_:)):
             item.title = sourceMode ? "Show Rendered Markdown" : "Show Markdown Source"
             return true
         case #selector(formatSelection(_:)), #selector(editLink(_:)):
-            return !sourceMode
+            return !sourceMode && !readOnly
         case #selector(editTable(_:)):
-            guard !sourceMode, let command = item.representedObject as? String else { return false }
+            guard !sourceMode, !readOnly, let command = item.representedObject as? String else { return false }
             return tableCommands.contains(command)
+        case #selector(undoEdit(_:)), #selector(redoEdit(_:)):
+            return !readOnly
         case #selector(loadRemoteImages(_:)):
             return !bridge.remoteImagesAllowed
         default:
@@ -254,9 +300,9 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     }
 }
 
-/// A Safari-style find bar shown above the document.
+/// A find panel that floats above the document.
 @MainActor
-final class FindBar: NSView, NSSearchFieldDelegate {
+final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
     var onFind: ((_ query: String, _ backwards: Bool, _ incremental: Bool) -> Void)?
     var onClose: (() -> Void)?
 
@@ -268,6 +314,14 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     init() {
         super.init(frame: .zero)
+        material = .popover
+        blendingMode = .withinWindow
+        state = .followsWindowActiveState
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.separatorColor.cgColor
         field.placeholderString = "Find"
         field.delegate = self
         field.sendsSearchStringImmediately = false
@@ -294,20 +348,12 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         row.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
         row.translatesAutoresizingMaskIntoConstraints = false
 
-        let separator = NSBox()
-        separator.boxType = .separator
-        separator.translatesAutoresizingMaskIntoConstraints = false
-
         addSubview(row)
-        addSubview(separator)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor),
             row.trailingAnchor.constraint(equalTo: trailingAnchor),
             row.topAnchor.constraint(equalTo: topAnchor),
-            row.bottomAnchor.constraint(equalTo: separator.topAnchor),
-            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-            separator.bottomAnchor.constraint(equalTo: bottomAnchor),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
     }

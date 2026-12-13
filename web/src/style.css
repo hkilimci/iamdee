@@ -539,6 +539,7 @@ body.cmd-down .markdown-body a {
 
 @media print {
   .document-outline { display: none; }
+  .diagram-actions, .diagram-viewer { display: none !important; }
   body:has(> .document-outline) { padding-inline-start: 0; }
   #editor { max-width: none; padding: 0; }
   .caret { display: none; }
@@ -557,7 +558,9 @@ body.cmd-down .markdown-body a {
 
 .markdown-body .diagram {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0 0 1em;
   padding: 1rem;
   border-radius: 8px;
@@ -578,6 +581,57 @@ body.cmd-down .markdown-body a {
 .markdown-body .diagram svg {
   max-width: 100%;
   height: auto;
+}
+
+.diagram-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-self: stretch;
+  gap: 0.35rem;
+  cursor: default;
+}
+
+.diagram-actions button {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font: 12px/1.5 var(--font-body);
+  cursor: pointer;
+}
+
+.diagram-actions button:hover { background: var(--selection); }
+.diagram-actions button:focus-visible { outline: 2px solid var(--accent); }
+
+.diagram-viewer {
+  box-sizing: border-box;
+  width: calc(100vw - 2rem);
+  max-width: none;
+  max-height: calc(100vh - 2rem);
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.diagram-viewer[open] { display: flex; flex-direction: column; gap: 0.75rem; }
+.diagram-viewer::backdrop { background: rgb(0 0 0 / 45%); }
+.diagram-viewport { overflow: auto; }
+
+.diagram-viewport > svg {
+  display: block;
+  width: min(100%, (100vh - 7rem) * var(--diagram-ratio)) !important;
+  height: auto;
+  max-width: 100% !important;
+  margin-inline: auto;
+}
+
+.diagram-viewport.actual-size > svg {
+  width: var(--diagram-width) !important;
+  max-width: none !important;
 }
 
 .markdown-body .diagram-empty,

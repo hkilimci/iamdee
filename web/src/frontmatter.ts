@@ -54,6 +54,10 @@ export class FrontmatterBox {
     return this.element.ownerDocument.activeElement === this.element;
   }
 
+  setReadOnly(readOnly: boolean): void {
+    this.element.setAttribute("contenteditable", readOnly ? "false" : "plaintext-only");
+  }
+
   /** Show `text` for a newly loaded document, with no history. */
   reset(text: string): void {
     this.history.destroy();
@@ -88,6 +92,7 @@ export class FrontmatterBox {
   }
 
   private step(apply: () => unknown): boolean {
+    if (this.element.contentEditable === "false") return false;
     const before = this.value;
     if (!apply()) return false;
     const after = this.ytext.toString();

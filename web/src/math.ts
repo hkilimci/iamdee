@@ -41,7 +41,7 @@ function formula(block: boolean) {
     render();
 
     dom.addEventListener("dblclick", (event) => {
-      if (field) return;
+      if (!editor.editable || field) return;
       event.preventDefault();
       field = dom.ownerDocument.createElement(block ? "textarea" : "input");
       field.value = current.attrs.value;
@@ -64,7 +64,7 @@ function formula(block: boolean) {
         const value = field?.value;
         field = undefined;
         const pos = getPos();
-        if (!cancelled && value !== undefined && value !== current.attrs.value && pos !== undefined) {
+        if (editor.editable && !cancelled && value !== undefined && value !== current.attrs.value && pos !== undefined) {
           editor.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, value }));
         }
         render();

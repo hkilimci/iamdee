@@ -14,8 +14,10 @@ import { exportHTML, exportImageSources } from "./export";
 import { setRemoteImagesAllowed } from "./remote";
 import type { Image } from "./images";
 import type { Author } from "./highlights";
+import type { DiagramImageMessage } from "./diagram-actions";
 
 type Message =
+  | DiagramImageMessage
   | { type: "ready" }
   | { type: "changed"; dirty: boolean }
   | { type: "tableCommandsChanged"; commands: readonly string[] }
@@ -107,6 +109,8 @@ const api = {
   collapseSelection: () => editor.collapseSelection(),
   markSaved: (text: string) => editor.markSaved(text),
   run: (name: CommandName, arg?: unknown) => editor.run(name, arg),
+  history: (direction: "undo" | "redo") => editor.history(direction),
+  setReadOnly: (value: boolean) => editor.setReadOnly(value),
   /** Image files were dropped on the window: link them where the drag ended. */
   insertImages: (images: Image[]) => editor.insertImages(images, dropPoint),
   selectedLink: () => editor.selectedLink(),

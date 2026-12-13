@@ -80,7 +80,7 @@ class SlashMenu {
   }
 
   update(): void {
-    const query = key.getState(this.view.state);
+    const query = this.view.editable ? key.getState(this.view.state) : null;
     this.element.hidden = !query;
     if (!query) {
       this.previousText = null;
@@ -163,7 +163,7 @@ class SlashMenu {
   private choose(index: number): void {
     const query = key.getState(this.view.state);
     const action = this.options[index];
-    if (!query || !action) return;
+    if (!this.view.editable || !query || !action) return;
     this.view.dispatch(this.view.state.tr.delete(query.from, query.to).setMeta(key, false));
     action.run();
     this.view.focus();

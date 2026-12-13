@@ -32,6 +32,8 @@ final class EditorBridge: NSObject {
     private var queued: [() -> Void] = []
     /// What relative paths resolve against.
     private var directory: URL?
+    private var exportingDiagram = false
+    private var readOnly = false
     /// Whether this window has been allowed to load remote images.
     private(set) var remoteImagesAllowed = false
 
@@ -153,12 +155,15 @@ final class EditorBridge: NSObject {
 
     func toggleOutline() { call("iamdee.toggleOutline()") }
 
+    func setReadOnly(_ value: Bool) {
+        readOnly = value
+        if ready { call("iamdee.setReadOnly(value)", ["value": value]) }
+    }
+
     /// Undo or redo in whichever view is active.
     func history(_ direction: String) {
-        call(
-            "if (iamdee.isSourceMode()) document.execCommand(dir); else iamdee.run(dir);",
-            ["dir": direction]
-        )
+        guard !readOnly else { return }
+        call("iamdee.history(dir)", ["dir": direction])
     }
 
     func collapseSelection() async {
@@ -188,7 +193,7 @@ final class EditorBridge: NSObject {
                 onOpenLink?(file)
             }
         }
-        if !images.isEmpty { call("iamdee.insertImages(images)", ["images": images]) }
+        if !readOnly, !images.isEmpty { call("iamdee.insertImages(images)", ["images": images]) }
     }
 
     /// Load and wait until the page has rendered the document.
@@ -233,6 +238,7 @@ final class EditorBridge: NSObject {
         switch type {
         case "ready":
             ready = true
+            if readOnly { call("iamdee.setReadOnly(true)") }
             let actions = queued
             queued = []
             actions.forEach { $0() }
@@ -248,6 +254,13 @@ final class EditorBridge: NSObject {
             if let id = body["id"] as? String, let name = body["name"] as? String { onRenameAgent?(id, name) }
         case "openLink":
             if let href = body["href"] as? String, let url = URL(string: href) { openLink(url) }
+        case "saveDiagramPNG", "copyDiagramPNG":
+            guard message.frameInfo.isMainFrame, let svg = body["svg"] as? String,
+                  let width = body["width"] as? Double, let height = body["height"] as? Double else { return }
+            exportDiagram(
+                svg, size: CGSize(width: width, height: height),
+                dark: body["dark"] as? Bool ?? false, copy: type == "copyDiagramPNG"
+            )
         default:
             break
         }
@@ -255,6 +268,38 @@ final class EditorBridge: NSObject {
 
     private func openLink(_ url: URL) {
         onOpenLink?(AssetSchemeHandler.fileURL(for: url) ?? url)
+    }
+
+    private func exportDiagram(_ svg: String, size: CGSize, dark: Bool, copy: Bool) {
+        guard !exportingDiagram, let window = webView.window else { return }
+        exportingDiagram = true
+        let base = URL(string: AssetSchemeHandler.baseURL(for: directory) ?? "iamdee://file/")
+        Task {
+            defer { exportingDiagram = false }
+            do {
+                let png = try await DiagramPNG().render(
+                    svg: svg, size: size, dark: dark, baseURL: base, allowRemoteImages: remoteImagesAllowed
+                )
+                if copy {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    guard pasteboard.setData(png, forType: .png) else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                } else {
+                    let panel = NSSavePanel()
+                    panel.allowedContentTypes = [.png]
+                    panel.nameFieldStringValue = "Diagram.png"
+                    if await panel.beginSheetModal(for: window) == .OK, let url = panel.url {
+                        try png.write(to: url, options: .atomic)
+                    }
+                }
+            } catch {
+                let alert = NSAlert(error: error)
+                alert.messageText = copy ? "Could not copy the diagram" : "Could not save the diagram"
+                _ = await alert.beginSheetModal(for: window)
+            }
+        }
     }
 }
 

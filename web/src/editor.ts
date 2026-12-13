@@ -203,6 +203,7 @@ export class MarkdownEditor {
   /** What the last `getMarkdown` handed out, which becomes the baseline once saved. */
   private pendingSave: { baseline: Baseline; sourceMode: boolean } | null = null;
   private sourceMode = false;
+  private readOnly = false;
   private tableCommands: readonly TableCommand[] = [];
   /** Who has changed the file from outside, and the highlights on their changes. */
   private readonly agents: Agents;
@@ -373,6 +374,23 @@ export class MarkdownEditor {
     return this.sourceMode;
   }
 
+  setReadOnly(readOnly: boolean): void {
+    this.readOnly = readOnly;
+    this.sourceEl.readOnly = readOnly;
+    this.frontmatter.setReadOnly(readOnly);
+    this.withView((view) => {
+      view.updateState(view.state);
+      this.reportTableCommands(view.state);
+      if (readOnly) view.dom.querySelector<HTMLElement>(".formula :focus")?.blur();
+    });
+  }
+
+  history(direction: "undo" | "redo"): void {
+    if (this.readOnly) return;
+    if (this.sourceMode) this.sourceEl.ownerDocument.execCommand(direction);
+    else this.run(direction);
+  }
+
   toggleOutline(): void {
     this.outline.toggle();
   }
@@ -410,6 +428,7 @@ export class MarkdownEditor {
    * Undo and redo apply to the front matter instead while it has focus.
    */
   run(name: CommandName, arg?: unknown): boolean {
+    if (this.readOnly) return false;
     if ((name === "undo" || name === "redo") && this.frontmatter.hasFocus()) return this.frontmatter[name]();
     if (this.sourceMode || !this.editor) return false;
     return this.editor.action((ctx) => {
@@ -433,6 +452,7 @@ export class MarkdownEditor {
 
   /** Insert dropped images at `point` (viewport coordinates), or at the cursor. */
   insertImages(images: Image[], point: { x: number; y: number } | null): boolean {
+    if (this.readOnly) return false;
     if (this.sourceMode) return insertImagesInSource(this.sourceEl, images, point);
     return this.editor?.action((ctx) => insertImages(ctx.get(editorViewCtx), images, point)) ?? false;
   }
@@ -488,7 +508,7 @@ export class MarkdownEditor {
   private onClick(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
     const task = target?.closest<HTMLElement>('li[data-item-type="task"]');
-    if (task && this.toggleTask(task, event)) return;
+    if (!this.readOnly && task && this.toggleTask(task, event)) return;
     if (!event.metaKey) return;
     const anchor = (event.target as HTMLElement | null)?.closest("a");
     const href = anchor?.getAttribute("href");
@@ -565,6 +585,7 @@ export class MarkdownEditor {
         }
         ctx.update(editorViewOptionsCtx, (prev) => ({
           ...prev,
+          editable: () => !this.readOnly,
           attributes: { class: "markdown-body", spellcheck: "true" },
         }));
       })
@@ -691,7 +712,7 @@ export class MarkdownEditor {
 
   private reportTableCommands(state?: EditorState): void {
     if (!this.host.tableCommandsChanged) return;
-    const available = state && !this.frontmatter.hasFocus() ? availableTableCommands(state) : [];
+    const available = state && !this.readOnly && !this.frontmatter.hasFocus() ? availableTableCommands(state) : [];
     if (available.length === this.tableCommands.length && available.every((name, i) => name === this.tableCommands[i])) return;
     this.tableCommands = available;
     this.host.tableCommandsChanged(available);

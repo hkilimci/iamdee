@@ -101,7 +101,7 @@ class TableCellMenu {
   }
 
   private readonly onHover = (event: PointerEvent) => {
-    if (!this.menu.hidden || event.pointerType === "touch") return;
+    if (!this.view.editable || !this.menu.hidden || event.pointerType === "touch") return;
     const cell = this.findCell(event.target as Node);
     const edge = cell && nearestEdge(cell.getBoundingClientRect(), event.clientX, event.clientY);
     if (cell === this.cell && edge === this.edge) return;
@@ -154,6 +154,7 @@ class TableCellMenu {
   }
 
   openAtSelection(): boolean {
+    if (!this.view.editable) return false;
     this.cell = this.findCell(this.view.domAtPos(this.view.state.selection.head).node);
     this.edge = null;
     this.position();
@@ -250,7 +251,7 @@ class TableCellMenu {
   };
 
   update(view: EditorView, previous: EditorState): void {
-    if (!this.menu.hidden && previous.doc !== view.state.doc) this.hide();
+    if (!view.editable || (!this.menu.hidden && previous.doc !== view.state.doc)) this.hide();
     else this.position();
   }
 

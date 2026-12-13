@@ -25,6 +25,8 @@ struct SelfTest {
 
         check(!document.isDocumentEdited, "a freshly opened document is clean")
 
+        try await documentLock(editor, page)
+
         try await save(document)
         check(try Data(contentsOf: url) == original, "saving an untouched document leaves the bytes alone")
 
@@ -38,6 +40,16 @@ struct SelfTest {
         try await until("edit reported") { document.isDocumentEdited }
         check(document.isDocumentEdited, "typing marks the document edited")
 
+        editor.toggleDocumentLock(nil)
+        try await until("lock applied before undo") {
+            try await js(page, "return !document.querySelector('.ProseMirror').isContentEditable") as? Bool == true
+        }
+        editor.undoEdit(nil)
+        check(try await js(page, """
+            iamdee.history('undo');
+            return document.querySelector('.ProseMirror h1').textContent.startsWith('Edited ');
+            """) as? Bool == true, "locking blocks undo and preserves pending edits")
+        editor.toggleDocumentLock(nil)
         editor.undoEdit(nil)
         try await until("undo reported") { !document.isDocumentEdited }
         check(!document.isDocumentEdited, "undoing back to the saved text clears the edited state")
@@ -95,6 +107,54 @@ struct SelfTest {
         return failures == 0
     }
 
+    private mutating func documentLock(_ editor: EditorWindowController, _ page: WKWebView) async throws {
+        let lock = NSMenuItem(title: "", action: #selector(EditorWindowController.toggleDocumentLock(_:)), keyEquivalent: "")
+        editor.toggleDocumentLock(lock)
+        check(editor.validateMenuItem(lock) && lock.title == "Unlock Document", "the File menu offers to unlock the locked document")
+        try await until("both rendered surfaces are locked") {
+            try await js(page, """
+                return !document.querySelector('.ProseMirror').isContentEditable
+                    && !document.querySelector('.frontmatter').isContentEditable;
+                """) as? Bool == true
+        }
+        check(try await js(page, """
+            const before = await iamdee.getMarkdown();
+            const heading = document.querySelector('.ProseMirror h1');
+            getSelection().selectAllChildren(heading);
+            document.execCommand('insertText', false, 'Blocked');
+            const format = iamdee.run('bold');
+            const drop = iamdee.insertImages([{ src: 'photo.png', alt: 'Photo' }]);
+            return !format && !drop && getSelection().toString() === heading.textContent
+                && await iamdee.getMarkdown() === before;
+            """) as? Bool == true, "locked rendered content is selectable and blocks edits and image insertion")
+        editor.toggleSourceMode(nil)
+        try await until("source opened read only") {
+            try await js(page, """
+                const source = document.querySelector('textarea.source');
+                return !source.hidden && source.readOnly;
+                """) as? Bool == true
+        }
+        check(try await js(page, """
+            const source = document.querySelector('textarea.source');
+            const before = source.value;
+            source.focus();
+            source.select();
+            document.execCommand('insertText', false, 'Blocked');
+            return source.value === before;
+            """) as? Bool == true, "locked Markdown source blocks typing")
+        editor.toggleSourceMode(nil)
+        try await until("rendered view stays locked after remounting") {
+            try await js(page, "return document.querySelector('.ProseMirror')?.getAttribute('contenteditable')") as? String == "false"
+        }
+        editor.toggleDocumentLock(lock)
+        try await until("unlock makes both surfaces editable again") {
+            try await js(page, """
+                return document.querySelector('.ProseMirror').isContentEditable
+                    && document.querySelector('.frontmatter').isContentEditable;
+                """) as? Bool == true
+        }
+    }
+
     private mutating func toolbarFormatting(_ editor: EditorWindowController, _ page: WKWebView) async throws {
         let bar = editor.formattingBar
         let items = bar.controls
@@ -124,11 +184,19 @@ struct SelfTest {
         try await until("formatting controls are disabled in Markdown source") { !italic.isEnabled && !styles.isEnabled }
         if let find = items.first, let action = find.action,
            let stack = editor.window?.contentView as? NSStackView,
-           let findBar = stack.arrangedSubviews.first(where: { $0 is FindBar }) as? FindBar {
+           let findBar = stack.subviews.first(where: { $0 is FindBar }) as? FindBar {
+            stack.layoutSubtreeIfNeeded()
+            let editorFrame = page.frame
             check(find.toolTip == "Find" && find.image != nil && find.isEnabled
                     && NSApp.sendAction(action, to: find.target, from: find) && !findBar.isHidden,
-                  "the leftmost toolbar button opens Find in source mode")
+                  "the Find toolbar button opens search in source mode")
+            stack.layoutSubtreeIfNeeded()
+            check(abs(findBar.frame.midX - stack.bounds.midX) < 1 && findBar.frame.width == 360
+                    && page.frame == editorFrame && stack.subviews.last === findBar,
+                  "the search panel is centered above the editor without moving the document")
             findBar.onClose?()
+            stack.layoutSubtreeIfNeeded()
+            check(findBar.isHidden && page.frame == editorFrame, "closing search preserves the document layout")
         } else {
             check(false, "the formatting toolbar shows a Find button")
         }
@@ -836,6 +904,30 @@ struct SelfTest {
             const token = document.querySelector('.ProseMirror pre[data-language="swift"] .hljs-keyword');
             return token?.textContent === 'let' && getComputedStyle(token).color !== getComputedStyle(token.parentElement).color;
             """) as? Bool == true, "WebKit colors a Swift keyword in the editable code block")
+        check(try await js(page, """
+            await iamdee.settled();
+            const enlarge = document.querySelector('.diagram-actions button');
+            enlarge.click();
+            const dialog = document.querySelector('.diagram-viewer[open]');
+            const shown = !!dialog?.querySelector('.diagram-viewport svg');
+            dialog?.querySelector('button:last-child').click();
+            return shown && !dialog.open && !document.querySelector('.code-block.mermaid.editing');
+            """) as? Bool == true, "enlarging the diagram leaves its source selection alone")
+        let png = try await DiagramPNG().render(
+            svg: """
+                <svg viewBox="0 0 100 50" xmlns="http://www.w3.org/2000/svg">
+                    <foreignObject width="100" height="50">
+                        <div xmlns="http://www.w3.org/1999/xhtml" style="width:100%; height:100%; background:#ff0000"></div>
+                    </foreignObject>
+                </svg>
+                """,
+            size: CGSize(width: 100, height: 50), dark: false, baseURL: nil, allowRemoteImages: false
+        )
+        let bitmap = NSBitmapImageRep(data: png)
+        let pixel = bitmap.flatMap { $0.colorAt(x: $0.pixelsWide / 2, y: $0.pixelsHigh / 2) }?.usingColorSpace(.deviceRGB)
+        check(bitmap.map { $0.pixelsWide == $0.pixelsHigh * 2 } == true && pixel.map {
+            $0.redComponent > 0.8 && $0.greenComponent < 0.2 && $0.blueComponent < 0.2
+        } == true, "diagram PNG preserves aspect ratio and paints HTML labels")
         try await type("Unsaved ", intoFirst: "h1", page)
         let editor = document.windowControllers.first as! EditorWindowController
         let html = try await editor.bridge.exportHTML()

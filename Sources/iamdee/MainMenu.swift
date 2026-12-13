@@ -43,6 +43,7 @@ enum MainMenu {
         menu.addItem(withTitle: "Save…", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")
         menu.addItem(item("Save As…", #selector(NSDocument.saveAs(_:)), "s", [.command, .shift]))
         menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Lock Document", action: #selector(EditorWindowController.toggleDocumentLock(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         let export = NSMenu(title: "Export")
         export.addItem(withTitle: "PDF…", action: #selector(Document.exportPDF(_:)), keyEquivalent: "")

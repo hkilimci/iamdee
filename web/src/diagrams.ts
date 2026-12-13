@@ -10,6 +10,7 @@ import { Decoration, DecorationSet, type EditorView, type NodeView } from "@milk
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 
 import { darkQuery, isDark, renderDiagram } from "./mermaid";
+import { diagramActions } from "./diagram-actions";
 export { setRenderer, settled } from "./mermaid";
 
 const isDiagram = (node: ProseNode) => node.type.name === "code_block" && node.attrs.language === "mermaid";
@@ -44,7 +45,9 @@ class CodeBlockView implements NodeView {
     this.preview = doc.createElement("div");
     this.preview.className = "diagram";
     this.preview.contentEditable = "false";
-    this.preview.addEventListener("mousedown", (event) => this.editSource(event));
+    this.preview.addEventListener("mousedown", (event) => {
+      if (!(event.target as Element).closest(".diagram-actions")) this.editSource(event);
+    });
     this.dom.append(this.pre, this.preview);
     views.add(this);
     this.sync();
@@ -87,7 +90,10 @@ class CodeBlockView implements NodeView {
       }
       void renderDiagram(source, dark).then(
         (svg) => {
-          if (this.rendered?.source === source) this.preview.innerHTML = svg;
+          if (this.rendered?.source !== source) return;
+          this.preview.innerHTML = svg;
+          const image = this.preview.querySelector("svg");
+          if (image) this.preview.prepend(diagramActions(image));
         },
         (error: unknown) => {
           if (this.rendered?.source === source) this.show(errorText(error), "diagram-error");
@@ -123,6 +129,7 @@ class CodeBlockView implements NodeView {
 
   /** Clicking the diagram puts the cursor at the end of its source. */
   private editSource(event: MouseEvent): void {
+    if (!this.view.editable) return;
     event.preventDefault();
     const pos = this.getPos();
     if (pos == null) return;
