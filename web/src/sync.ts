@@ -42,9 +42,9 @@ export function docOf(state: State, schema: ProseNode["type"]["schema"]): ProseN
  * `target`. Unchanged blocks are left alone, so the edits only touch what
  * actually differs and merge cleanly with edits elsewhere.
  */
-export function editTowards(state: State, target: ProseNode, client: number): State {
+export function editTowards(state: State, target: ProseNode, client: number, current?: ProseNode): State {
   const ydoc = load(state, client);
-  syncFragment(ydoc, target);
+  syncFragment(ydoc, target, current);
   return Y.encodeStateAsUpdate(ydoc);
 }
 
@@ -52,13 +52,18 @@ export function editTowards(state: State, target: ProseNode, client: number): St
  * Edit `ydoc` in place so its document becomes `target`. Empty paragraphs at
  * the end of `target` are left out: they are only there because a document
  * cannot be empty or because the editor keeps one after a final table or
- * code block, and the editor adds its own.
+ * code block, and the editor adds its own. `current`, when given, is the
+ * document already held by `ydoc`, avoiding a full conversion when it agrees
+ * with the Yjs fragment's top level.
  */
-export function syncFragment(ydoc: Y.Doc, target: ProseNode): void {
+export function syncFragment(ydoc: Y.Doc, target: ProseNode, current?: ProseNode): void {
   const fragment = ydoc.getXmlFragment(FRAGMENT);
-  const current = yXmlFragmentToProseMirrorRootNode(fragment, target.type.schema);
+  const known = current && withoutTrailingSpace(current);
+  const from = known && known.childCount === fragment.length
+    ? known
+    : yXmlFragmentToProseMirrorRootNode(fragment, target.type.schema);
   const meta: Meta = { mapping: new Map(), isOMark: new Map() };
-  ydoc.transact(() => syncChildren(ydoc, fragment, current, withoutTrailingSpace(target), meta));
+  ydoc.transact(() => syncChildren(ydoc, fragment, from, withoutTrailingSpace(target), meta));
 }
 
 function withoutTrailingSpace(doc: ProseNode): ProseNode {

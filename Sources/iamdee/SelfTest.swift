@@ -180,21 +180,49 @@ struct SelfTest {
             try await js(page, "return document.querySelector('.ProseMirror h2')?.textContent") as? String == "Changed on disk"
         }
 
+        check(try await js(page, """
+            const text = document.querySelector('.ProseMirror h2 strong').firstChild;
+            document.querySelector('.ProseMirror').focus();
+            getSelection().setBaseAndExtent(text, 0, text, 7);
+            return await iamdee.selectedText() === 'Changed';
+            """) as? Bool == true, "the rendered editor exposes its selected word for search")
+
         editor.toggleSourceMode(nil)
         try await until("formatting controls are disabled in Markdown source") { !italic.isEnabled && !styles.isEnabled }
-        if let find = items.first, let action = find.action,
+        if let find = items.first(where: { $0.toolTip == "Find" }), let action = find.action,
            let stack = editor.window?.contentView as? NSStackView,
            let findBar = stack.subviews.first(where: { $0 is FindBar }) as? FindBar {
+            try await js(page, """
+                const source = document.querySelector('textarea.source');
+                source.focus();
+                const start = source.value.indexOf('disk');
+                source.setSelectionRange(start, start + 4);
+                return true;
+                """)
             stack.layoutSubtreeIfNeeded()
             let editorFrame = page.frame
             check(find.toolTip == "Find" && find.image != nil && find.isEnabled
                     && NSApp.sendAction(action, to: find.target, from: find) && !findBar.isHidden,
                   "the Find toolbar button opens search in source mode")
+            try await until("the selected word prefills search") { findBar.query == "disk" }
             stack.layoutSubtreeIfNeeded()
-            check(abs(findBar.frame.midX - stack.bounds.midX) < 1 && findBar.frame.width == 360
-                    && page.frame == editorFrame && stack.subviews.last === findBar,
-                  "the search panel is centered above the editor without moving the document")
-            findBar.onClose?()
+            check(abs(findBar.frame.midX - stack.bounds.midX) < 1 && abs(findBar.frame.midY - stack.bounds.midY) < 1
+                    && findBar.frame.width == 460 && page.frame == editorFrame && stack.subviews.last === findBar,
+                  "the search panel is a centered floating box without moving the document")
+            check(NSApp.sendAction(action, to: find.target, from: find) && findBar.isHidden,
+                  "the Find toolbar button closes search when pressed again")
+            check(NSApp.sendAction(action, to: find.target, from: find) && !findBar.isHidden,
+                  "the Find toolbar button opens search again")
+            if let escape = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: editor.window?.windowNumber ?? 0, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53
+            ) {
+                check(editor.handleFindKeyDown(escape) == nil && findBar.isHidden,
+                      "Escape closes the search panel")
+            } else {
+                check(false, "the test can build an Escape key event")
+            }
             stack.layoutSubtreeIfNeeded()
             check(findBar.isHidden && page.frame == editorFrame, "closing search preserves the document layout")
         } else {
@@ -203,6 +231,13 @@ struct SelfTest {
         editor.toggleSourceMode(nil)
         try await until("formatting controls are enabled again in the rendered editor") { italic.isEnabled && styles.isEnabled }
 
+        if let find = items.first(where: { $0.toolTip == "Find" }), let textSurface = bar.surfaces.first {
+            bar.layoutSubtreeIfNeeded()
+            let lockFrame = bar.lockButton.convert(bar.lockButton.bounds, to: textSurface)
+            let findFrame = find.convert(find.bounds, to: textSurface)
+            check(bar.lockButton.toolTip == "Lock Document" && lockFrame.maxX <= findFrame.minX,
+                  "the lock button sits at the left of the toolbar before search")
+        }
         if #available(macOS 26, *) {
             check(bar.surfaces.count == 2 && bar.surfaces.allSatisfy { $0 is NSGlassEffectView },
                   "formatting groups use native glass surfaces")
@@ -522,61 +557,8 @@ struct SelfTest {
         try await js(page, "document.querySelector('.table-cell-trigger').click(); return true;")
         check(try await js(page, """
             const menu = document.querySelector('.table-cell-menu:not([hidden])');
-            return menu?.querySelector('button')?.textContent === 'Add Row Above' && !menu.textContent.includes('Column');
-            """) as? Bool == true, "the top edge prioritizes row insertion above the cell")
-        check(try await hasDestructiveTableAction(on: page), "the row menu ends with a red Delete Table action")
-        check(try await js(page, """
-            const table = document.querySelector('.ProseMirror table');
-            const marker = document.querySelector('.table-target-highlight');
-            const row = table.rows[2].getBoundingClientRect(), shown = marker.getBoundingClientRect();
-            const menu = document.querySelector('.table-cell-menu:not([hidden])');
-            const action = menu.querySelector('[data-action=deleteRow]');
-            const neutral = getComputedStyle(marker).backgroundColor;
-            const matches = !marker.hidden && !marker.hasAttribute('data-destructive') && marker.dataset.group === 'row'
-                && Math.abs(shown.left - row.left) <= 1 && Math.abs(shown.right - row.right) <= 1
-                && Math.abs(shown.top - row.top) <= 1 && Math.abs(shown.bottom - row.bottom) <= 1;
-            table.rows[1].cells[0].dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse'}));
-            const pinned = Math.abs(marker.getBoundingClientRect().top - row.top) <= 1;
-            action.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'}));
-            const turnsRed = marker.hasAttribute('data-destructive') && getComputedStyle(marker).backgroundColor !== neutral;
-            menu.dispatchEvent(new PointerEvent('pointerleave'));
-            return matches && pinned && action.textContent === 'Delete Row 2' && turnsRed
-                && !marker.hasAttribute('data-destructive');
-            """) as? Bool == true, "the pinned row shows its data row number and previews deletion on hover")
-        try await chooseTableCellAction("addRowAbove", on: page)
-        try await until("the table menu inserts a row relative to the hovered cell") {
-            try await js(page, """
-                const table = document.querySelector('.ProseMirror table');
-                return table.rows.length === 4 && table.rows[2].cells[0].textContent === ''
-                    && table.rows[3].cells[0].textContent === 'Book'
-                    && document.querySelector('.table-cell-trigger').hidden;
-                """) as? Bool == true
-        }
-
-        try await openTableCellMenu(on: page, row: 2, column: 0, edge: "bottom")
-        check(try await js(page, """
-            return document.querySelector('.table-cell-menu:not([hidden]) button')?.textContent === 'Add Row Below';
-            """) as? Bool == true, "the bottom edge prioritizes row insertion below the cell")
-        try await chooseTableCellAction("deleteRow", on: page)
-        try await until("the table menu deletes the targeted row") {
-            try await js(page, "return document.querySelector('.ProseMirror table').rows.length") as? Int == 3
-        }
-
-        try await openTableCellMenu(on: page, row: 0, column: 1, edge: "top")
-        check(try await js(page, """
-            const action = document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteRow]');
-            return action?.disabled && action.textContent === 'Delete Header Row';
-            """) as? Bool == true, "the cell menu protects the Markdown header row")
-        try await js(page, "document.querySelector('.table-cell-trigger').click(); return true;")
-
-        try await openTableCellMenu(on: page, row: 0, column: 1, edge: "left")
-        check(try await js(page, """
-            const cell = document.querySelector('.ProseMirror table').rows[0].cells[1].getBoundingClientRect();
-            const guide = document.querySelector('.table-edge-guide').getBoundingClientRect();
-            const menu = document.querySelector('.table-cell-menu:not([hidden])');
-            return Math.abs(guide.left - cell.left) <= 1 && guide.height > guide.width
-                && menu?.querySelector('button')?.textContent === 'Add Column Left' && !menu.textContent.includes('Row');
-            """) as? Bool == true, "the left edge aligns a vertical guide and offers column actions")
+            return menu?.querySelector('button')?.textContent === 'Add Column Left' && !menu.textContent.includes('Row');
+            """) as? Bool == true, "the top edge prioritizes column insertion to the left of the cell")
         check(try await hasDestructiveTableAction(on: page), "the column menu ends with a red Delete Table action")
         check(try await js(page, """
             const table = document.querySelector('.ProseMirror table');
@@ -584,27 +566,123 @@ struct SelfTest {
             const header = table.rows[0].cells[1].getBoundingClientRect();
             const last = table.rows[table.rows.length - 1].cells[1].getBoundingClientRect();
             const shown = marker.getBoundingClientRect();
-            const action = document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteColumn]');
+            const menu = document.querySelector('.table-cell-menu:not([hidden])');
+            const action = menu.querySelector('[data-action=deleteColumn]');
             const neutral = getComputedStyle(marker).backgroundColor;
             const matches = !marker.hidden && !marker.hasAttribute('data-destructive') && marker.dataset.group === 'column'
                 && Math.abs(shown.left - header.left) <= 1 && Math.abs(shown.right - header.right) <= 1
                 && Math.abs(shown.top - header.top) <= 1 && Math.abs(shown.bottom - last.bottom) <= 1;
+            table.rows[1].cells[0].dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse'}));
+            const pinned = Math.abs(marker.getBoundingClientRect().top - header.top) <= 1;
             action.focus({preventScroll: true});
-            return matches && action.textContent === 'Delete Column “Count”' && marker.hasAttribute('data-destructive')
-                && getComputedStyle(marker).backgroundColor !== neutral;
+            return matches && pinned && action.textContent === 'Delete Column “Count”'
+                && marker.hasAttribute('data-destructive') && getComputedStyle(marker).backgroundColor !== neutral;
             """) as? Bool == true, "the full column shows its header label and previews deletion on keyboard focus")
+        try await chooseTableCellAction("addColumnLeft", on: page)
+        try await until("the table menu inserts a column relative to the hovered cell") {
+            try await js(page, """
+                const table = document.querySelector('.ProseMirror table');
+                return table.rows.length === 3 && table.rows[0].cells.length === 3
+                    && table.rows[2].cells[1].textContent === '' && table.rows[0].cells[2].textContent === 'Count'
+                    && document.querySelector('.table-cell-trigger').hidden;
+                """) as? Bool == true
+        }
+
+        try await openTableCellMenu(on: page, row: 2, column: 0, edge: "bottom")
+        check(try await js(page, """
+            return document.querySelector('.table-cell-menu:not([hidden]) button')?.textContent === 'Add Column Right';
+            """) as? Bool == true, "the bottom edge prioritizes column insertion to the right")
+        try await js(page, "document.querySelector('.table-cell-trigger').click(); return true;")
+
+        try await openTableCellMenu(on: page, row: 1, column: 0, edge: "left")
+        check(try await js(page, """
+            const cell = document.querySelector('.ProseMirror table').rows[1].cells[0].getBoundingClientRect();
+            const guide = document.querySelector('.table-edge-guide').getBoundingClientRect();
+            const menu = document.querySelector('.table-cell-menu:not([hidden])');
+            return Math.abs(guide.left - cell.left) <= 1 && guide.height > guide.width
+                && menu?.querySelector('button')?.textContent === 'Add Row Above' && !menu.textContent.includes('Column');
+            """) as? Bool == true, "the left edge aligns a vertical guide and offers row actions")
+        check(try await hasDestructiveTableAction(on: page), "the row menu ends with a red Delete Table action")
+        check(try await js(page, """
+            const table = document.querySelector('.ProseMirror table');
+            const marker = document.querySelector('.table-target-highlight');
+            const row = table.rows[1].getBoundingClientRect(), shown = marker.getBoundingClientRect();
+            const menu = document.querySelector('.table-cell-menu:not([hidden])');
+            const action = menu.querySelector('[data-action=deleteRow]');
+            const neutral = getComputedStyle(marker).backgroundColor;
+            const matches = !marker.hidden && !marker.hasAttribute('data-destructive') && marker.dataset.group === 'row'
+                && Math.abs(shown.left - row.left) <= 1 && Math.abs(shown.right - row.right) <= 1
+                && Math.abs(shown.top - row.top) <= 1 && Math.abs(shown.bottom - row.bottom) <= 1;
+            table.rows[2].cells[0].dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse'}));
+            const pinned = Math.abs(marker.getBoundingClientRect().top - row.top) <= 1;
+            action.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'}));
+            const turnsRed = marker.hasAttribute('data-destructive') && getComputedStyle(marker).backgroundColor !== neutral;
+            menu.dispatchEvent(new PointerEvent('pointerleave'));
+            return matches && pinned && action.textContent === 'Delete Row 1' && turnsRed
+                && !marker.hasAttribute('data-destructive');
+            """) as? Bool == true, "the pinned row shows its data row number and previews deletion on hover")
+        try await chooseTableCellAction("addRowAbove", on: page)
+        try await until("the table menu inserts a row relative to the hovered cell") {
+            try await js(page, """
+                const table = document.querySelector('.ProseMirror table');
+                return table.rows.length === 4 && table.rows[1].cells[0].textContent === ''
+                    && table.rows[2].cells[0].textContent === 'Pen'
+                    && document.querySelector('.table-cell-trigger').hidden;
+                """) as? Bool == true
+        }
+
+        try await openTableCellMenu(on: page, row: 1, column: 0, edge: "right")
+        check(try await js(page, """
+            return document.querySelector('.table-cell-menu:not([hidden]) button')?.textContent === 'Add Row Below';
+            """) as? Bool == true, "the right edge prioritizes row insertion below the cell")
+        try await chooseTableCellAction("addRowBelow", on: page)
+        try await until("the table menu inserts a row below the hovered cell") {
+            try await js(page, """
+                const table = document.querySelector('.ProseMirror table');
+                return table.rows.length === 5 && table.rows[2].cells[0].textContent === ''
+                    && table.rows[3].cells[0].textContent === 'Pen';
+                """) as? Bool == true
+        }
+
+        try await openTableCellMenu(on: page, row: 2, column: 0, edge: "right")
+        try await chooseTableCellAction("deleteRow", on: page)
+        try await until("the table menu deletes the targeted row") {
+            try await js(page, "return document.querySelector('.ProseMirror table').rows.length") as? Int == 4
+        }
+
+        try await openTableCellMenu(on: page, row: 0, column: 1, edge: "right")
+        check(try await js(page, """
+            const action = document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteRow]');
+            return action?.disabled && action.textContent === 'Delete Header Row';
+            """) as? Bool == true, "the cell menu protects the Markdown header row")
+        try await js(page, "document.querySelector('.table-cell-trigger').click(); return true;")
+
+        try await openTableCellMenu(on: page, row: 2, column: 2, edge: "top")
         try await chooseTableCellAction("deleteColumn", on: page)
         try await until("the cell menu deletes the column it was opened from") {
+            try await js(page, """
+                const table = document.querySelector('.ProseMirror table');
+                return table.rows[0].cells.length === 2 && table.rows[0].cells[0].textContent === 'Item'
+                    && table.rows[2].cells.length === 2;
+                """) as? Bool == true
+        }
+
+        try await openTableCellMenu(on: page, row: 2, column: 1, edge: "bottom")
+        check(try await js(page, """
+            return document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteColumn]')?.textContent === 'Delete Column 2';
+            """) as? Bool == true, "a blank column header falls back to its column number")
+        try await chooseTableCellAction("deleteColumn", on: page)
+        try await until("the cell menu deletes the last data column") {
             try await js(page, """
                 const row = document.querySelector('.ProseMirror table').rows[0];
                 return row.cells.length === 1 && row.cells[0].textContent === 'Item';
                 """) as? Bool == true
         }
 
-        try await openTableCellMenu(on: page, row: 0, column: 0, edge: "right")
+        try await openTableCellMenu(on: page, row: 0, column: 0, edge: "bottom")
         check(try await js(page, """
             return document.querySelector('.table-cell-menu:not([hidden]) button')?.textContent === 'Add Column Right';
-            """) as? Bool == true, "the right edge prioritizes column insertion to the right")
+            """) as? Bool == true, "the bottom edge prioritizes column insertion to the right")
         check(try await js(page, """
             return document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteColumn]')?.disabled;
             """) as? Bool == true, "the cell menu protects the last column")
@@ -618,10 +696,7 @@ struct SelfTest {
             return JSON.stringify([...table.rows].map(row => [...row.cells].map(cell => cell.textContent)));
             """
         let original = try await js(page, snapshot) as? String ?? ""
-        try await openTableCellMenu(on: page, row: 1, column: 1, edge: "right")
-        check(try await js(page, """
-            return document.querySelector('.table-cell-menu:not([hidden]) [data-action=deleteColumn]')?.textContent === 'Delete Column 2';
-            """) as? Bool == true, "a blank column header falls back to its column number")
+        try await openTableCellMenu(on: page, row: 1, column: 1, edge: "top")
         try await chooseTableCellAction("deleteTable", on: page)
         try await until("Delete Table removes the table and keeps the surrounding text") {
             try await js(page, """
@@ -1253,7 +1328,8 @@ struct SelfTest {
         check(try await value().hasPrefix("![my pic](images/my%20pic.png)# T"), "an image dropped in the source view goes where it was dropped")
         codeEditor.undoEdit(nil)
         try await until("source undo") { try await !value().hasPrefix("![my pic]") }
-        check(try await value().hasSuffix("More."), "undo takes the dropped image out of the source view")
+        check(try await !value().hasPrefix("![my pic]"), "undo takes the dropped image out of the source view")
+        check(try await value().hasSuffix("More."), "undoing the dropped image keeps the earlier typing")
         codeEditor.undoEdit(nil)
         try await until("source undo typing") { try await !value().contains("More.") }
         check(try await !value().contains("More."), "and then the typing before it")

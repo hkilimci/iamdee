@@ -76,6 +76,13 @@ final class Document: NSDocument {
         file.data
     }
 
+    /// Hide Finder tags in the save panel: NSDocument applies them through the
+    /// metadata service when saving, which can stall the save indefinitely.
+    override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
+        savePanel.showsTagField = false
+        return super.prepareSavePanel(savePanel)
+    }
+
     /// Every save (autosave, Save, Save As, Save To, saving on close) comes
     /// through here. Merge in anything newer on disk, pull the markdown out of
     /// the page, then let NSDocument write it through `data(ofType:)`. If the

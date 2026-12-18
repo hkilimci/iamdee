@@ -3,6 +3,7 @@ import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import { codeTokens, type CodeToken } from "./markdown/code-tokens";
+import { changedRange, rangeTouches } from "./doc";
 
 export const codeHighlighting = $prose(() => {
   const key = new PluginKey<DecorationSet>("codeHighlighting");
@@ -26,11 +27,22 @@ export const codeHighlighting = $prose(() => {
     return DecorationSet.create(doc, decorations);
   }
 
+  const isCodeBlock = (node: ProseNode) => node.type.name === "code_block";
+
   return new Plugin({
     key,
     state: {
       init: (_, state) => highlight(state.doc),
-      apply: (tr, current) => tr.docChanged ? highlight(tr.doc) : current,
+      apply: (tr, current, oldState, newState) => {
+        if (!tr.docChanged) return current;
+        const change = changedRange(oldState.doc, newState.doc);
+        if (!change) return current;
+        if (!rangeTouches(oldState.doc, change.before.from, change.before.to, isCodeBlock)
+            && !rangeTouches(newState.doc, change.after.from, change.after.to, isCodeBlock)) {
+          return current.map(tr.mapping, newState.doc);
+        }
+        return highlight(newState.doc);
+      },
     },
     props: { decorations: (state) => key.getState(state) },
   });

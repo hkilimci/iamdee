@@ -51,3 +51,46 @@ export function childrenOf(node: ProseNode): ProseNode[] {
   node.forEach((child) => nodes.push(child));
   return nodes;
 }
+
+/** The one changed span between two document versions, at positions in each. */
+export type DiffRange = {
+  before: { from: number; to: number };
+  after: { from: number; to: number };
+};
+
+export function changedRange(before: ProseNode, after: ProseNode): DiffRange | null {
+  const from = before.content.findDiffStart(after.content);
+  if (from == null) return null;
+  const end = before.content.findDiffEnd(after.content);
+  let beforeTo = end?.a ?? from;
+  let afterTo = end?.b ?? from;
+  // Repeated text can make the two ends cross; push them back past the start.
+  const overlap = from - Math.min(beforeTo, afterTo);
+  if (overlap > 0) {
+    beforeTo += overlap;
+    afterTo += overlap;
+  }
+  return {
+    before: { from, to: Math.max(from, beforeTo) },
+    after: { from, to: Math.max(from, afterTo) },
+  };
+}
+
+/** Whether any node in [from, to) satisfies `test`, ancestors included. */
+export function rangeTouches(
+  doc: ProseNode,
+  from: number,
+  to: number,
+  test: (node: ProseNode) => boolean,
+): boolean {
+  let found = false;
+  if (to <= from) return false;
+  doc.nodesBetween(Math.max(0, from), Math.min(doc.content.size, to), (node) => {
+    if (test(node)) {
+      found = true;
+      return false;
+    }
+    return !found;
+  });
+  return found;
+}

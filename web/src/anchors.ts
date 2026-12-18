@@ -10,6 +10,7 @@ import type { MilkdownPlugin } from "@milkdown/kit/ctx";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { $prose } from "@milkdown/kit/utils";
+import { changedRange, rangeTouches } from "./doc";
 
 /**
  * GitHub's anchor for a heading's text, as github-slugger makes it: lower
@@ -79,7 +80,14 @@ const headingAnchors = $prose((ctx) => {
       update(view);
       return {
         update(view, prev) {
-          if (!view.state.doc.eq(prev.doc)) update(view);
+          if (view.state.doc === prev.doc) return;
+          const change = changedRange(prev.doc, view.state.doc);
+          if (!change) return;
+          const type = headingSchema.type(ctx);
+          const isHeading = (node: { type: unknown }) => node.type === type;
+          if (!rangeTouches(prev.doc, change.before.from, change.before.to, isHeading)
+              && !rangeTouches(view.state.doc, change.after.from, change.after.to, isHeading)) return;
+          update(view);
         },
       };
     },

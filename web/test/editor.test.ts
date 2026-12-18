@@ -201,6 +201,21 @@ describe("source mode", () => {
 });
 
 describe("commands", () => {
+  test("keeps code colors aligned when text before the block changes", async () => {
+    const { root, type } = await make("Intro.\n\n```js\nconst x = 1;\n```\n");
+    type("More text. ", 1);
+    expect(root.querySelector("pre > code .hljs-keyword")?.textContent).toBe("const");
+    expect(root.querySelector("pre > code .hljs-number")?.textContent).toBe("1");
+  });
+
+  test("outline heading positions follow edits before them", async () => {
+    const { root, type, view } = await make("Intro.\n\n## Target\n\nAfter.\n");
+    type("Longer intro. ", 1);
+    const panel = root.previousElementSibling as HTMLElement;
+    (panel.querySelector('[data-heading="0"]') as HTMLButtonElement).click();
+    expect(view().state.doc.resolve(view().state.selection.from).parent.textContent).toBe("Target");
+  });
+
   test("colors code tokens as a fence is edited without changing its Markdown", async () => {
     const source = 'const answer = "🧪"; // note';
     const markdown = `\`\`\`JS\n${source}\n\`\`\`\n\n\`\`\`unknown\n${source}\n\`\`\`\n`;

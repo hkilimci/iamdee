@@ -144,6 +144,10 @@ final class EditorBridge: NSObject {
         call("iamdee.run(name, arg)", ["name": command, "arg": argument ?? NSNull()])
     }
 
+    func selectedText() async -> String? {
+        try? await webView.callAsyncJavaScript("return iamdee.selectedText()", contentWorld: .page) as? String
+    }
+
     func selectedLink() async -> String? {
         try? await webView.callAsyncJavaScript("return iamdee.selectedLink()", contentWorld: .page) as? String
     }

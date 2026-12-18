@@ -1,4 +1,5 @@
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
+import { rangeTouches, type DiffRange } from "./doc";
 
 type Heading = { pos: number; level: number; label: string };
 
@@ -34,7 +35,21 @@ export class DocumentOutline {
     root.before(this.panel);
   }
 
-  update(doc: ProseNode | null): void {
+  update(doc: ProseNode | null, previous: ProseNode | null = null, change: DiffRange | null = null): void {
+    if (doc && previous && change) {
+      const isHeading = (node: ProseNode) => node.type.name === "heading";
+      const touchesHeading = rangeTouches(previous, change.before.from, change.before.to, isHeading)
+        || rangeTouches(doc, change.after.from, change.after.to, isHeading);
+      if (!touchesHeading) {
+        // Only positions after the edit move; labels and order are the same.
+        const delta = doc.content.size - previous.content.size;
+        if (delta !== 0) {
+          this.headings = this.headings.map((heading) =>
+            heading.pos >= change.before.from ? { ...heading, pos: heading.pos + delta } : heading);
+        }
+        return;
+      }
+    }
     const headings: Heading[] = [];
     doc?.descendants((node, pos) => {
       if (node.type.name !== "heading") return;

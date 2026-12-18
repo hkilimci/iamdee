@@ -113,6 +113,7 @@ const api = {
   setReadOnly: (value: boolean) => editor.setReadOnly(value),
   /** Image files were dropped on the window: link them where the drag ended. */
   insertImages: (images: Image[]) => editor.insertImages(images, dropPoint),
+  selectedText: () => editor.selectedText(),
   selectedLink: () => editor.selectedLink(),
   toggleSource: () => editor.toggleSource(),
   toggleOutline: () => editor.toggleOutline(),

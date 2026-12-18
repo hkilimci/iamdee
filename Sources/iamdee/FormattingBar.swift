@@ -5,6 +5,7 @@ final class FormattingBar: NSView {
     private weak var editor: EditorWindowController?
     private let commands: [(item: NSMenuItem, symbol: String)]
     private let findButton: NSButton
+    let lockButton: NSButton
     let outlineButton: NSButton
     private var outlineSurface: NSView?
     private var outlineClearance: NSLayoutConstraint?
@@ -17,12 +18,17 @@ final class FormattingBar: NSView {
         commands = inlineCommands + MainMenu.blockFormattingItems()
         findButton = NSButton(image: Self.symbol("magnifyingglass", label: "Find"), target: editor,
                               action: #selector(EditorWindowController.showFindBar(_:)))
+        lockButton = NSButton(image: Self.symbol("lock.open", label: "Lock Document"), target: editor,
+                              action: #selector(EditorWindowController.toggleDocumentLock(_:)))
         outlineButton = NSButton(image: Self.symbol("sidebar.left", label: "Contents"), target: editor,
                                  action: #selector(EditorWindowController.toggleOutline(_:)))
         super.init(frame: .zero)
 
         prepare(findButton, label: "Find")
         findButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        prepare(lockButton, label: "Lock Document")
+        lockButton.setButtonType(.pushOnPushOff)
+        lockButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
         prepare(outlineButton, label: "Show Contents")
         outlineButton.setButtonType(.pushOnPushOff)
         outlineButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
@@ -32,7 +38,7 @@ final class FormattingBar: NSView {
         let lists = popup("Lists", icon: "list.bullet", items: MainMenu.listItems())
         let table = popup("Table", icon: "tablecells", items: MainMenu.tableItems())
 
-        let textControls = [findButton, style] + inline
+        let textControls = [lockButton, findButton, style] + inline
         let blockControls: [NSButton] = [lists, table] + blocks
         controls = textControls + blockControls
         surfaces = [surface(textControls), surface(blockControls)]
@@ -73,7 +79,16 @@ final class FormattingBar: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func enableFormatting(_ enabled: Bool) {
-        for button in controls where button !== findButton { button.isEnabled = enabled }
+        for button in controls where button !== findButton && button !== lockButton { button.isEnabled = enabled }
+    }
+
+    func setLocked(_ locked: Bool) {
+        lockButton.state = locked ? .on : .off
+        let label = locked ? "Unlock Document (Read Only)" : "Lock Document"
+        lockButton.image = Self.symbol(locked ? "lock.fill" : "lock.open", label: label)
+        lockButton.toolTip = label
+        lockButton.setAccessibilityLabel(label)
+        lockButton.contentTintColor = locked ? .controlAccentColor : nil
     }
 
     func updateOutline(available: Bool, visible: Bool) {

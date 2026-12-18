@@ -67,7 +67,7 @@ import { formulas } from "./math";
 import { remoteImages } from "./remote";
 import { configureBlocks } from "./markdown/blocks";
 import { hasDefinitions, links, withoutInlineLinks } from "./markdown/links";
-import { sameContent, type Matches } from "./doc";
+import { changedRange, sameContent, type Matches } from "./doc";
 import { joinFrontmatter, splitFrontmatter } from "./markdown/frontmatter";
 import { FrontmatterBox } from "./frontmatter";
 import { insertImages, insertImagesInSource, type Image } from "./images";
@@ -77,7 +77,7 @@ import { caret } from "./caret";
 import { slashMenu, type SlashAction } from "./slash-menu";
 import { tableCellMenu, type TableMenuAction } from "./table-cell-menu";
 import { AgentHighlights, Agents, type Author } from "./highlights";
-import { DISK_CLIENT, FRAGMENT, editTowards, mergeText, stateOf, syncFragment, type State } from "./sync";
+import { DISK_CLIENT, FRAGMENT, editTowards, mergeText, syncFragment, type State } from "./sync";
 
 export { splitFrontmatter } from "./markdown/frontmatter";
 
@@ -296,7 +296,7 @@ export class MarkdownEditor {
     } else {
       const { frontmatter, body } = splitFrontmatter(text);
       const doc = this.parse(body);
-      const state = editTowards(this.baseline.state!, doc, DISK_CLIENT);
+      const state = editTowards(this.baseline.state!, doc, DISK_CLIENT, this.baseline.doc ?? undefined);
       const mergedFrontmatter = mergeText(this.baseline.frontmatter, this.frontmatter.text, frontmatter).text;
       this.baseline = { text, frontmatter, doc, state };
       const before = this.currentDoc()!;
@@ -411,6 +411,8 @@ export class MarkdownEditor {
       const text = this.isDirty() ? this.richMarkdown() : this.baseline.text;
       this.sourceMode = true;
       this.destroyRich();
+      // The document belonged to the destroyed editor's schema. Switching back
+      // parses the baseline again in the new editor's schema.
       this.baseline = { ...this.baseline, doc: null, state: null };
       this.frontmatter.element.hidden = true;
       this.richEl.hidden = true;
@@ -463,6 +465,31 @@ export class MarkdownEditor {
       return;
     }
     this.editor?.action((ctx) => ctx.get(editorViewCtx).focus());
+  }
+
+  /** The selected text, if any, for prefilling search. */
+  selectedText(): string | null {
+    if (this.sourceMode) {
+      const { selectionStart, selectionEnd, value } = this.sourceEl;
+      const text = selectionEnd > selectionStart ? value.slice(selectionStart, selectionEnd).trim() : "";
+      return text || null;
+    }
+    const selection = this.root.ownerDocument.getSelection();
+    if (selection && !selection.isCollapsed && selection.anchorNode && this.richEl.contains(selection.anchorNode)) {
+      const text = selection.toString().trim();
+      if (text) return text;
+    }
+    if (this.editor && this.richEl.contains(this.richEl.ownerDocument.activeElement)) {
+      const text = this.editor.action((ctx) => {
+        const { state } = ctx.get(editorViewCtx);
+        const { from, to, empty } = state.selection;
+        return empty ? "" : state.doc.textBetween(from, to, " ", " ");
+      }).trim();
+      if (text) return text;
+    }
+    if (!selection || selection.isCollapsed || !selection.anchorNode || !this.root.contains(selection.anchorNode)) return null;
+    const text = selection.toString().trim();
+    return text || null;
   }
 
   /** The URL of the link under the selection, if any (for the link dialog). */
@@ -558,7 +585,7 @@ export class MarkdownEditor {
               const docChanged = view.state.doc !== prev.doc;
               if (docChanged) {
                 self.report();
-                self.outline.update(view.state.doc);
+                self.outline.update(view.state.doc, prev.doc, changedRange(prev.doc, view.state.doc));
               }
               if (docChanged || !view.state.selection.eq(prev.selection)) {
                 self.outline.setCurrentPosition(view.state.selection.head);
@@ -613,14 +640,19 @@ export class MarkdownEditor {
     // The baseline parsed by *this* editor's schema, so that toggling modes
     // and undoing back still compare equal.
     const clean = splitFrontmatter(this.baseline.text);
-    const baseDoc = this.parse(clean.body);
+    const baseDoc = body === clean.body
+      ? editor.action((ctx) => ctx.get(editorViewCtx).state.doc)
+      : this.baseline.doc ?? this.parse(clean.body);
     this.baseline = { ...this.baseline, frontmatter: clean.frontmatter, doc: baseDoc };
 
     editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
-      const base = stateOf(baseDoc);
       const ydoc = new Y.Doc();
-      Y.applyUpdate(ydoc, base, DISK);
+      const clientID = ydoc.clientID;
+      ydoc.clientID = DISK_CLIENT;
+      syncFragment(ydoc, baseDoc);
+      const base = Y.encodeStateAsUpdate(ydoc);
+      ydoc.clientID = clientID;
       if (body !== clean.body) syncFragment(ydoc, view.state.doc);
       const highlights = new AgentHighlights(ydoc, (counts) => this.agents.legend.show(counts));
       const plugins = [

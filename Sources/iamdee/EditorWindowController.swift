@@ -9,8 +9,9 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     let bridge = EditorBridge()
     private let findBar = FindBar()
     private var findTask: Task<Void, Never>?
+    private var findSession = 0
+    private var findKeyMonitor: Any?
     private let saveStatus = SaveStatusView()
-    private let lockButton = NSButton(frame: NSRect(x: 0, y: 0, width: 28, height: 22))
     private(set) lazy var formattingBar = FormattingBar(editor: self)
     private var tableCommands: Set<String> = []
     private var sourceMode = false {
@@ -38,10 +39,14 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
         findBar.isHidden = true
         findBar.translatesAutoresizingMaskIntoConstraints = false
         stack.addSubview(findBar, positioned: .above, relativeTo: bridge.webView)
+        let findWidth = findBar.widthAnchor.constraint(equalToConstant: 460)
+        findWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             findBar.centerXAnchor.constraint(equalTo: stack.centerXAnchor),
-            findBar.topAnchor.constraint(equalTo: formattingBar.bottomAnchor, constant: 8),
-            findBar.widthAnchor.constraint(equalToConstant: 360),
+            findBar.centerYAnchor.constraint(equalTo: stack.centerYAnchor),
+            findBar.leadingAnchor.constraint(greaterThanOrEqualTo: stack.leadingAnchor, constant: 16),
+            findBar.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor, constant: -16),
+            findWidth,
         ])
         window.contentView = stack
 
@@ -51,15 +56,6 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
         accessory.view = saveStatus
         accessory.layoutAttribute = .trailing
         window.addTitlebarAccessoryViewController(accessory)
-        lockButton.target = self
-        lockButton.action = #selector(toggleDocumentLock(_:))
-        lockButton.isBordered = false
-        lockButton.imagePosition = .imageOnly
-        lockButton.setButtonType(.pushOnPushOff)
-        let lockAccessory = NSTitlebarAccessoryViewController()
-        lockAccessory.view = lockButton
-        lockAccessory.layoutAttribute = .trailing
-        window.addTitlebarAccessoryViewController(lockAccessory)
         updateEditingControls()
         window.setFrame(Self.initialFrame(for: window), display: false)
 
@@ -67,6 +63,12 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
             self?.find(query, backwards: backwards, incremental: incremental)
         }
         findBar.onClose = { [weak self] in self?.hideFindBar() }
+        findKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, event.window === self.window else { return event }
+                return self.handleFindKeyDown(event) == nil ? nil : event
+            }
+        }
 
         bridge.onChange = { [weak self] dirty in
             (self?.document as? Document)?.contentChanged(dirty: dirty)
@@ -87,6 +89,10 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let findKeyMonitor { NSEvent.removeMonitor(findKeyMonitor) }
+    }
 
     override var document: AnyObject? {
         didSet {
@@ -205,12 +211,7 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
 
     private func updateEditingControls() {
         formattingBar.enableFormatting(!sourceMode && !readOnly)
-        lockButton.state = readOnly ? .on : .off
-        let label = readOnly ? "Unlock Document (Read Only)" : "Lock Document"
-        lockButton.image = NSImage(systemSymbolName: readOnly ? "lock.fill" : "lock.open", accessibilityDescription: label)
-        lockButton.toolTip = label
-        lockButton.setAccessibilityLabel(label)
-        lockButton.contentTintColor = readOnly ? .controlAccentColor : nil
+        formattingBar.setLocked(readOnly)
     }
 
     @objc func toggleSourceMode(_ sender: Any?) {
@@ -233,8 +234,35 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     // MARK: Find
 
     @objc func showFindBar(_ sender: Any?) {
+        if !findBar.isHidden {
+            hideFindBar()
+            return
+        }
+        findSession += 1
+        let session = findSession
+        let previousQuery = findBar.query
         findBar.isHidden = false
-        findBar.focus()
+        Task { [weak self] in
+            guard let self else { return }
+            let selected = await bridge.selectedText()
+            guard findSession == session, !findBar.isHidden else { return }
+            findBar.focus()
+            guard let selected, !selected.isEmpty, findBar.query == previousQuery else { return }
+            findBar.setQuery(selected)
+            find(selected, backwards: false, incremental: true)
+        }
+    }
+
+    @discardableResult
+    func handleFindKeyDown(_ event: NSEvent) -> NSEvent? {
+        guard event.keyCode == 53 else { return event }
+        return handleFindEscape() ? nil : event
+    }
+
+    private func handleFindEscape() -> Bool {
+        guard !findBar.isHidden else { return false }
+        hideFindBar()
+        return true
     }
 
     @objc func findNextMatch(_ sender: Any?) { findAgain(backwards: false) }
@@ -249,6 +277,7 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     }
 
     private func hideFindBar() {
+        findSession += 1
         findBar.isHidden = true
         window?.makeFirstResponder(bridge.webView)
     }
@@ -300,32 +329,57 @@ final class EditorWindowController: NSWindowController, NSMenuItemValidation {
     }
 }
 
-/// A find panel that floats above the document.
+/// A Spotlight-style search panel that floats over the middle of the document.
 @MainActor
-final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
+final class FindBar: NSView, NSTextFieldDelegate {
     var onFind: ((_ query: String, _ backwards: Bool, _ incremental: Bool) -> Void)?
     var onClose: (() -> Void)?
 
-    private let field = NSSearchField()
+    private let background = NSVisualEffectView()
+    private let field = NSTextField()
     private let arrows = NSSegmentedControl()
-    private let done = NSButton(title: "Done", target: nil, action: nil)
 
     var query: String { field.stringValue }
 
     init() {
         super.init(frame: .zero)
-        material = .popover
-        blendingMode = .withinWindow
-        state = .followsWindowActiveState
         wantsLayer = true
-        layer?.cornerRadius = 10
-        layer?.masksToBounds = true
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.separatorColor.cgColor
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.24
+        layer?.shadowRadius = 22
+        layer?.shadowOffset = CGSize(width: 0, height: -8)
+
+        background.material = .popover
+        background.blendingMode = .withinWindow
+        background.state = .followsWindowActiveState
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 14
+        background.layer?.cornerCurve = .continuous
+        background.layer?.masksToBounds = true
+        background.layer?.borderWidth = 1
+        background.layer?.borderColor = NSColor.separatorColor.cgColor
+        background.translatesAutoresizingMaskIntoConstraints = false
+
         field.placeholderString = "Find"
+        field.setAccessibilityLabel("Find")
+        field.setAccessibilityRole(.textField)
+        field.setAccessibilitySubrole(.searchField)
         field.delegate = self
-        field.sendsSearchStringImmediately = false
-        field.sendsWholeSearchString = true
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 17)
+        field.controlSize = .large
+
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Find")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .medium))
+        icon.contentTintColor = .secondaryLabelColor
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 18),
+            icon.heightAnchor.constraint(equalToConstant: 18),
+        ])
 
         arrows.segmentCount = 2
         arrows.trackingMode = .momentary
@@ -333,27 +387,26 @@ final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
         arrows.setImage(NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Next"), forSegment: 1)
         arrows.target = self
         arrows.action = #selector(step)
+        arrows.controlSize = .large
 
-        done.bezelStyle = .push
-        done.controlSize = .small
-        done.target = self
-        done.action = #selector(close)
-
-        field.controlSize = .small
-        arrows.controlSize = .small
-
-        let row = NSStackView(views: [field, arrows, done])
+        let row = NSStackView(views: [icon, field, arrows])
         row.orientation = .horizontal
+        row.alignment = .centerY
         row.spacing = 8
-        row.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        row.edgeInsets = NSEdgeInsets(top: 11, left: 14, bottom: 11, right: 12)
         row.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(row)
+        addSubview(background)
 
-        addSubview(row)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.topAnchor.constraint(equalTo: topAnchor),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor),
+            background.leadingAnchor.constraint(equalTo: leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: trailingAnchor),
+            background.topAnchor.constraint(equalTo: topAnchor),
+            background.bottomAnchor.constraint(equalTo: bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            row.topAnchor.constraint(equalTo: background.topAnchor),
+            row.bottomAnchor.constraint(equalTo: background.bottomAnchor),
         ])
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
     }
@@ -363,6 +416,11 @@ final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
 
     func focus() {
         window?.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
+    }
+
+    func setQuery(_ value: String) {
+        field.stringValue = value
         field.currentEditor()?.selectAll(nil)
     }
 

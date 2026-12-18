@@ -12,10 +12,10 @@ export type TableMenuAction = {
 };
 
 const edges = {
-  top: { group: "row", preferred: "addRowAbove", label: "Row actions above" },
-  bottom: { group: "row", preferred: "addRowBelow", label: "Row actions below" },
-  left: { group: "column", preferred: "addColumnLeft", label: "Column actions on the left" },
-  right: { group: "column", preferred: "addColumnRight", label: "Column actions on the right" },
+  top: { group: "column", preferred: "addColumnLeft", label: "Column actions" },
+  bottom: { group: "column", preferred: "addColumnRight", label: "Column actions" },
+  left: { group: "row", preferred: "addRowAbove", label: "Row actions" },
+  right: { group: "row", preferred: "addRowBelow", label: "Row actions" },
 } as const;
 type Edge = keyof typeof edges;
 type Bounds = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
@@ -304,7 +304,7 @@ class TableCellMenu {
 
     const edge = this.edge;
     const direction = edge && edges[edge];
-    const vertical = direction?.group === "column";
+    const vertical = edge === "left" || edge === "right";
     const line = edge ? rect[edge] : 0;
     if (edge && (line < (vertical ? clip.left : clip.top) || line > (vertical ? clip.right : clip.bottom))) {
       this.hide();

@@ -4,8 +4,12 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let drafts = DraftStore.standard
     private var launchDrafts: [UUID] = []
+    private var isLaunching = true
+    private var launchOpenedWithoutFiles = false
+    private var settingsWindow: SettingsWindowController?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        Settings.registerDefaults()
         // Create the shared controller before AppKit makes a default one.
         _ = NSDocumentController.shared
         NSApp.mainMenu = MainMenu.make()
@@ -15,14 +19,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        for id in launchDrafts.reversed() {
-            do { try reopenDraft(id) }
-            catch { NSApp.presentError(error) }
-        }
+        isLaunching = false
+        let restore = launchOpenedWithoutFiles ? Settings.restoreDraftsAtLaunch : Settings.restoreDraftsWithSavedFile
+        if restore { reopenDrafts(launchDrafts) }
     }
 
+    /// AppKit asks this at launch when no file was opened, and again when the
+    /// application is reopened with no windows. Reopen closed drafts instead
+    /// of making a blank document; open a blank one only if there are none.
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        launchDrafts.isEmpty
+        if isLaunching {
+            launchOpenedWithoutFiles = true
+            return !(Settings.restoreDraftsAtLaunch && !launchDrafts.isEmpty)
+        }
+        guard Settings.reopenClosedDraftsFromDock else { return true }
+        do {
+            let closed = try closedDrafts()
+            if !closed.isEmpty {
+                reopenDrafts(closed)
+                return false
+            }
+        } catch {
+            NSApp.presentError(error)
+        }
+        return true
+    }
+
+    @objc func showSettings(_ sender: Any?) {
+        if settingsWindow == nil { settingsWindow = SettingsWindowController() }
+        settingsWindow?.present()
     }
 
     @objc func reopenClosedDraft(_ sender: Any?) {
@@ -43,6 +68,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func closedDrafts() throws -> [UUID] {
         let open = Set(NSDocumentController.shared.documents.compactMap { ($0 as? Document)?.draftID })
         return try drafts.available().filter { !open.contains($0) }
+    }
+
+    private func reopenDrafts(_ ids: [UUID]) {
+        for id in ids.reversed() {
+            do { try reopenDraft(id) }
+            catch { NSApp.presentError(error) }
+        }
     }
 
     private func reopenDraft(_ id: UUID) throws {
